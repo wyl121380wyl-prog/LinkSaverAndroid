@@ -304,17 +304,17 @@ class GuestWebResolverActivity : ComponentActivity() {
                     val responseUrl = msg.optString("url")
                     if (responseUrl.contains(Regex("aweme|detail|playurl|video|feed|note", RegexOption.IGNORE_CASE))) detailResponses++
                     val body = msg.optString("body")
-                    val isDouyinDetail = currentPlatform == Platform.DOUYIN &&
-                        responseUrl.contains("/aweme/v1/web/aweme/detail", ignoreCase = true)
-                    if (isDouyinDetail) {
+                    if (currentPlatform == Platform.DOUYIN) {
+                        // For Douyin, only parse structured playback fields. Generic recursive URL
+                        // scraping also sees posters, avatars and unrelated page imagery.
                         val dedicated = com.linksaver.app.domain.DouyinMediaExtractor.fromPayload(body, finalPageUrl)
                         if (dedicated.isNotEmpty()) {
                             dedicated.forEach(::addCandidate)
-                            statusText.text = "已从抖音作品详情数据中提取播放资源，准备自动下载…"
+                            statusText.text = "已从抖音公开作品数据中提取播放资源，准备自动下载…"
                             finishWithResults("已从抖音作品数据提取播放媒体源")
                             return@runCatching
-                        } else {
-                            errors += "抖音作品详情响应中没有可用的渐进式播放地址"
+                        } else if (responseUrl.contains(Regex("aweme|detail|playurl|video", RegexOption.IGNORE_CASE))) {
+                            errors += "抖音公开响应中没有可用的渐进式播放地址"
                         }
                     } else {
                         CandidateExtractor.fromPayload(body, finalPageUrl).forEach(::addCandidate)
@@ -340,9 +340,9 @@ class GuestWebResolverActivity : ComponentActivity() {
                     val page = msg.optString("url")
                     val pageReferer = page.takeIf { it.isNotBlank() } ?: finalPageUrl
                     if (currentPlatform == Platform.DOUYIN) {
-                        val dedicated = com.linksaver.app.domain.DouyinMediaExtractor.fromPayload(payload.toString(), pageReferer)
-                        if (dedicated.isNotEmpty()) dedicated.forEach(::addCandidate)
-                        else CandidateExtractor.fromPayload(payload.toString(), pageReferer).forEach(::addCandidate)
+                        // Keep the Douyin path strict: page posters and profile images must
+                        // never become automatic downloads for a video post.
+                        DouyinMediaExtractor.fromPayload(payload.toString(), pageReferer).forEach(::addCandidate)
                     } else {
                         CandidateExtractor.fromPayload(payload.toString(), pageReferer).forEach(::addCandidate)
                     }
