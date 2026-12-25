@@ -157,7 +157,7 @@ class DouyinMediaExtractorTest {
 
         assertEquals(1, candidates.size)
         assertEquals("https://cdn.example.org/ssr.mp4", candidates.first().url)
-        assertEquals("douyin.bit_rate.play_addr", candidates.first().sourceField)
+        assertEquals("douyin.bit_rate.playApi", candidates.first().sourceField)
     }
 
     @Test
