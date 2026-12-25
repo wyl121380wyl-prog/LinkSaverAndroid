@@ -7,16 +7,40 @@ on:
       - main
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-debug-apk:
     name: Build debug APK
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
+    env:
+      ANDROID_HOME: /usr/local/lib/android/sdk
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
     steps:
       - name: Check out source
         uses: actions/checkout@v4
+
+      - name: Reassemble and extract project source
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/linksaver-upload
+          cat .upload_parts/part-*.txt | tr -d '\r\n ' | base64 --decode > /tmp/linksaver-upload/source.tar.gz
+          gzip --test /tmp/linksaver-upload/source.tar.gz
+          tar -tzf /tmp/linksaver-upload/source.tar.gz >/dev/null
+          tar -xzf /tmp/linksaver-upload/source.tar.gz -C .
+          test -f app/src/main/java/com/linksaver/app/MainActivity.kt
+          test -f app/src/main/java/com/linksaver/app/parser/GuestWebResolverActivity.kt
+          test -f app/src/test/java/com/linksaver/app/domain/LinkAnalyzerTest.kt
+          rm -rf .upload_parts
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add app/src README.md docs scripts build-apk.bat prepare-project.bat
+          if ! git diff --cached --quiet; then
+            git commit -m "Add complete LinkSaver Android source tree"
+            git push origin HEAD:main
+          fi
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -24,11 +48,15 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android SDK platform and build tools
-        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - name: Configure Android SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          sdkmanager --version
+          yes | sdkmanager --licenses >/dev/null
+          sdkmanager "platforms;android-36" "build-tools;36.0.0" "platform-tools"
 
       - name: Set up Gradle 8.13
         uses: gradle/actions/setup-gradle@v4
