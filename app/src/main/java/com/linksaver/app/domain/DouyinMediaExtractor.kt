@@ -14,6 +14,49 @@ import java.util.Locale
  * as an unwatermarked source.
  */
 object DouyinMediaExtractor {
+    /**
+     * Public, non-sensitive work metadata used by the result card. This is display
+     * information only; it is not used to invent media URLs or claim watermark status.
+     */
+    fun metadataFromPayload(payload: String): JSONObject? {
+        val root = runCatching { JSONTokener(payload).nextValue() }.getOrNull() ?: return null
+        val details = mutableListOf<JSONObject>()
+        collectDetails(root, details, 0)
+        val detail = details.firstOrNull() ?: return null
+        val video = detail.optJSONObject("video")
+        val author = detail.optJSONObject("author")
+            ?: detail.optJSONObject("authorInfo")
+            ?: detail.optJSONObject("author_info")
+        val cover = video?.optJSONObject("origin_cover")
+            ?: video?.optJSONObject("cover")
+            ?: video?.optJSONObject("dynamic_cover")
+        val coverUrl = firstRawUrl(cover?.opt("url_list") ?: cover?.opt("urlList") ?: cover)
+        val duration = video?.optPositiveLong("duration")
+        return JSONObject().apply {
+            put("title", detail.optString("desc").takeIf { it.isNotBlank() } ?: JSONObject.NULL)
+            put("author", author?.optString("nickname")?.takeIf { it.isNotBlank() } ?: JSONObject.NULL)
+            put("durationMs", duration ?: JSONObject.NULL)
+            put("coverUrl", coverUrl ?: JSONObject.NULL)
+        }
+    }
+
+    private fun firstRawUrl(value: Any?): String? {
+        fun find(node: Any?, depth: Int): String? {
+            if (depth > 8 || node == null || node == JSONObject.NULL) return null
+            return when (node) {
+                is String -> node.takeIf { it.startsWith("https://", true) }
+                is JSONArray -> (0 until node.length()).firstNotNullOfOrNull { find(node.opt(it), depth + 1) }
+                is JSONObject -> {
+                    listOf("url_list", "urlList", "UrlList", "url", "uri").firstNotNullOfOrNull { key ->
+                        if (node.has(key)) find(node.opt(key), depth + 1) else null
+                    }
+                }
+                else -> null
+            }
+        }
+        return find(value, 0)
+    }
+
     fun fromPayload(payload: String, referer: String? = null): List<MediaCandidate> {
         val root = runCatching { JSONTokener(payload).nextValue() }.getOrNull() ?: return emptyList()
         val details = mutableListOf<JSONObject>()
@@ -23,6 +66,25 @@ object DouyinMediaExtractor {
         details.distinctBy { it.toString() }.forEach { detail ->
             val video = detail.optJSONObject("video") ?: return@forEach
             val inheritedWatermark = watermarkOf(detail) ?: watermarkOf(video) ?: WatermarkStatus.UNKNOWN
+
+            // A work may expose its original soundtrack separately from the video stream.
+            // This is a source-provided audio track; it is not an FFmpeg extraction of speech
+            // or a claim that it contains every sound mixed into the video.
+            val music = detail.optJSONObject("music")
+            val musicPlayUrl = music?.opt("play_url") ?: music?.opt("playUrl")
+            addAddress(
+                urls = collectDirectUrls(musicPlayUrl),
+                source = "douyin.music.play_url",
+                bitrate = null,
+                width = null,
+                height = null,
+                codec = null,
+                audio = true,
+                watermark = WatermarkStatus.UNKNOWN,
+                referer = referer,
+                kind = MediaKind.AUDIO,
+                output = output
+            )
             val width = video.optPositiveInt("width")
             val height = video.optPositiveInt("height")
             val audio = video.optNullableBoolean("has_audio") ?: video.optNullableBoolean("hasAudio")
@@ -136,13 +198,14 @@ object DouyinMediaExtractor {
         audio: Boolean?,
         watermark: WatermarkStatus,
         referer: String?,
+        kind: MediaKind = MediaKind.VIDEO,
         output: MutableList<MediaCandidate>
     ) {
         val kbps = bitrate?.let { if (it > 100_000) (it / 1000).toInt() else it.toInt() }
         urls.distinct().forEach { url ->
             output += MediaCandidate(
                 url = url,
-                kind = MediaKind.VIDEO,
+                kind = kind,
                 sourceField = source,
                 width = width,
                 height = height,
