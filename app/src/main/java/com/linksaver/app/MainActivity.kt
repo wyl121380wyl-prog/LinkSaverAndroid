@@ -164,7 +164,7 @@ private fun LinkSaverApp(sharedText: String) {
                     }
                 }
             }
-            (listOf(header, watermark) + details).joinToString("\\n")
+            (listOf(header, watermark) + details).joinToString("\n")
         }.orEmpty()
         val errors = data?.getStringExtra(GuestWebResolverActivity.EXTRA_ERRORS).orEmpty()
 
