@@ -93,11 +93,7 @@ object CandidateRanking {
         } }
             // Prefer the page's normal playback field over a platform download field
             // when both are exposed. This is a source preference, not a watermark remover.
-            .thenBy { when (it.sourceField.lowercase(Locale.ROOT)) {
-                "play_addr", "playaddr", "play_addr_h264", "play_addr_bytevc1" -> 0
-                "download_addr", "downloadaddr" -> 2
-                else -> 1
-            } }
+            .thenBy { if (it.sourceField.equals("download_addr", true) || it.sourceField.equals("downloadaddr", true)) 1 else 0 }
             .thenByDescending { it.shortSide ?: 0 }
             .thenByDescending { when (it.hasAudio) { true -> 2; null -> 1; false -> 0 } }
             .thenByDescending { it.bitrateKbps ?: 0 }
