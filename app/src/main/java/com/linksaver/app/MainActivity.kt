@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -45,10 +46,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
 import com.linksaver.app.domain.LinkAnalyzer
 import com.linksaver.app.domain.LinkType
 import com.linksaver.app.domain.MediaCandidate
@@ -338,6 +342,14 @@ private fun HomeScreen(
                 Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(16.dp)) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("解析结果", color = Ink, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        if (resultCoverUrl.startsWith("https://")) {
+                            AsyncImage(
+                                model = resultCoverUrl,
+                                contentDescription = "作品封面",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxWidth().height(180.dp).clip(RoundedCornerShape(12.dp))
+                            )
+                        }
                         if (resultTitle.isNotBlank()) Text(resultTitle, color = Ink, fontWeight = FontWeight.SemiBold)
                         if (resultAuthor.isNotBlank()) Text("作者：$resultAuthor", color = Muted, fontSize = 12.sp)
                         if (resultDurationMs > 0) Text("时长：${formatDuration(resultDurationMs)}", color = Muted, fontSize = 12.sp)
@@ -349,21 +361,22 @@ private fun HomeScreen(
             val videoItems = com.linksaver.app.domain.CandidateRanking.rank(candidates.filter { it.kind == MediaKind.VIDEO })
             val audioItems = com.linksaver.app.domain.CandidateRanking.rank(candidates.filter { it.kind == MediaKind.AUDIO })
             val imageItems = com.linksaver.app.domain.CandidateRanking.rank(candidates.filter { it.kind == MediaKind.IMAGE })
-            val highestVideo = videoItems.firstOrNull()
-            val smallestVideo = videoItems.lastOrNull()
+            val eligibleVideos = videoItems.filter { it.watermark != WatermarkStatus.PLATFORM_MARKED_WATERMARKED }
+            val highestVideo = eligibleVideos.firstOrNull()
+            val smallestVideo = eligibleVideos.lastOrNull()
 
             if (videoItems.isNotEmpty()) {
                 item { Text("视频清晰度", color = Ink, fontWeight = FontWeight.Bold) }
                 items(videoItems, key = { it.url }) { candidate ->
                     val label = when {
                         candidate.watermark == WatermarkStatus.PLATFORM_MARKED_WATERMARKED -> "平台标记带水印"
-                        candidate == highestVideo && videoItems.size > 1 -> "最高画质"
-                        candidate == smallestVideo && videoItems.size > 1 -> "省流 / 小体积"
+                        candidate == highestVideo && eligibleVideos.size > 1 -> "最高画质"
+                        candidate == smallestVideo && eligibleVideos.size > 1 -> "省流 / 小体积"
                         else -> "可选画质"
                     }
                     CandidateCard(candidate = candidate, qualityLabel = label, onDownload = { onDownload(candidate) })
                 }
-                if (videoItems.size > 1) {
+                if (eligibleVideos.size > 1) {
                     item {
                         Text(
                             "省流下载会选择平台公开返回的较低分辨率/码率版本，不会重新编码压缩原视频；实际档位以作品可用资源为准。",
