@@ -224,7 +224,7 @@ private fun LinkSaverApp(sharedText: String) {
                                 resultAuthor = ""
                                 resultCoverUrl = ""
                                 resultDurationMs = -1L
-                                resultPageUrl = analysis.url
+                                resultPageUrl = analysis.url.orEmpty()
                                 status = "已识别直链。请选择下载。"
                             }
                             LinkType.PLATFORM_SHARE -> {
@@ -247,7 +247,7 @@ private fun LinkSaverApp(sharedText: String) {
                         }
                     },
                     onDownload = { candidate ->
-                        runCatching { downloads.enqueue(candidate, resultPageUrl.ifBlank { candidate.referer }) }
+                        runCatching { downloads.enqueue(candidate, resultPageUrl.takeIf { it.isNotBlank() } ?: candidate.referer) }
                             .onSuccess {
                                 val folder = when (candidate.kind) {
                                     MediaKind.IMAGE -> "Pictures"
