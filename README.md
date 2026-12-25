@@ -10,7 +10,8 @@ LinkSaver is a native Android app. The intended flow is: paste/share a complete 
 - Android share-sheet integration (`ACTION_SEND` / `text/plain`) and manual paste of full share text.
 - A background, transparent Android WebView session that observes normal public page data and fetch/XHR responses. It is not presented as a visible browser page.
 - A dedicated Douyin extractor for public `aweme_detail.video.bit_rate[].play_addr`, SSR `videoDetail.video.bitRateList[].playApi`, and the base `video.play_addr` fallback. It prefers the highest ranked progressive playback candidate and does not treat `download_addr` as the default source.
-- Automatic download queueing after a candidate is selected; there is no separate candidate-download button in the normal paste-and-parse flow.
+- Automatic download queueing after a candidate is selected; there is no separate candidate-download button in the normal paste-and-parse flow. For a Douyin `/video/` URL, the app only accepts a video candidate and will not download a poster image as a substitute.
+- Candidates explicitly marked as watermarked by the platform are excluded from automatic queueing. Unknown watermark state is not treated as proof of an unwatermarked file.
 - Direct HTTPS MP4/image downloads through Android `DownloadManager`, saved under `Movies/LinkSaver` or `Pictures/LinkSaver`.
 - Download history, progress, status, and open-file action.
 
