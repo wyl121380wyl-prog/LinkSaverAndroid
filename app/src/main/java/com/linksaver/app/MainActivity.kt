@@ -153,7 +153,18 @@ private fun LinkSaverApp(sharedText: String) {
             JSONObject(data?.getStringExtra(GuestWebResolverActivity.EXTRA_DIAGNOSTICS).orEmpty())
         }.getOrNull()
         val diagnosticSummary = diagnostics?.let {
-            "诊断：JSON ${it.optInt("jsonResponses")}、详情响应 ${it.optInt("detailResponses")}、候选 ${it.optInt("rawVideoCandidates")}、通过探测 ${it.optInt("probePassed")}、失败 ${it.optInt("probeFailed")}。"
+            val header = "诊断：JSON ${it.optInt("jsonResponses")}、详情响应 ${it.optInt("detailResponses")}、候选 ${it.optInt("rawVideoCandidates")}、通过探测 ${it.optInt("probePassed")}、失败 ${it.optInt("probeFailed")}。"
+            val watermark = "水印分类：明确无水印 ${it.optInt("watermarkClear")}、未知 ${it.optInt("watermarkUnknown")}、标记有水印 ${it.optInt("watermarkMarked")}。"
+            val summary = it.optJSONArray("candidateSummary")
+            val details = buildList {
+                if (summary != null) {
+                    for (index in 0 until minOf(summary.length(), 8)) {
+                        val item = summary.optJSONObject(index) ?: continue
+                        add("${item.optString("source")} · ${item.optString("watermark")} · ${item.optString("resolution")} · ${item.optString("host")}")
+                    }
+                }
+            }
+            (listOf(header, watermark) + details).joinToString("\\n")
         }.orEmpty()
         val errors = data?.getStringExtra(GuestWebResolverActivity.EXTRA_ERRORS).orEmpty()
 
