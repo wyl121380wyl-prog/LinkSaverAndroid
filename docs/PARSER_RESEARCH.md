@@ -35,8 +35,9 @@ This is a representative review of active/open-source implementations and their 
 - `deniscerri/ytdlnis`
   - Repository: https://github.com/deniscerri/ytdlnis
   - License: GPL-3.0.
-  - Its README documents Android share-to-download, a quick-download mode, a queue, background processing, retry handling and yt-dlp updates.
-  - The share flow is close to the intended LinkSaver UX: share/paste a link, start a download without opening an intermediate website screen, and monitor it from a queue.
+  - Its README documents Android share-to-download, quick-download, a queue, background processing, retry handling and yt-dlp updates.
+  - The share flow is close to the intended LinkSaver UX. Its quick mode can enqueue immediately; normal mode may show a download card before starting.
+  - Its getting-started guide describes paste/search, Android share-sheet and clipboard entry points, then a download queue/notification for progress.
 
 - `JunkFood02/Seal` and `yausername/dvd`
   - Repositories: https://github.com/JunkFood02/Seal and https://github.com/yausername/dvd
@@ -64,8 +65,9 @@ This is a representative review of active/open-source implementations and their 
 - Added a dedicated Kotlin Douyin media extractor for aweme detail / SSR playback fields, including bitrate variants, URL-list and array-style address shapes.
 - Excluded `download_addr` from the default Douyin candidate pool. This is a source-selection policy, not a watermark-removal method.
 - Changed the result callback to automatically select the highest-ranked candidate that is not explicitly marked as watermarked and enqueue it.
+- Added a guard for Douyin `/video/` routes: only a video candidate may be auto-downloaded; if only a cover/poster image is discovered, the app reports that no video stream was found.
 - Changed direct HTTPS media links to enqueue automatically as well.
-- Added unit tests for bitrate selection, SSR playback data, explicit/unknown watermark metadata and segmented-stream rejection.
+- Added unit tests for bitrate selection, SSR playback data, object/array URL shapes, explicit/unknown watermark metadata, segmented-stream rejection and safe candidate selection.
 
 ## Remaining work / validation
 
