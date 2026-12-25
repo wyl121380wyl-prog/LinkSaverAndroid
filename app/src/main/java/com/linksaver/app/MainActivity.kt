@@ -531,7 +531,7 @@ private fun SettingsScreen() {
         Text("设置与说明", color = Ink, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
         Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
             Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("LinkSaver Android 1.1.0 实验版", fontWeight = FontWeight.Bold, color = Ink)
+                Text("LinkSaver Android 1.1.1 实验版", fontWeight = FontWeight.Bold, color = Ink)
                 Text("抖音解析已改为访问抖音自己的公开作品页，捕获页面正常请求返回的作品详情数据，再提取并探测视频候选地址；不再跳转 HelloTik。其他平台仍是实验性入口，尚未完成原生解析。", color = Muted, fontSize = 12.sp)
                 Divider()
                 Text("隐私", fontWeight = FontWeight.Bold, color = Ink)
