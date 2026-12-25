@@ -39,6 +39,55 @@ class DouyinMediaExtractorTest {
         assertEquals(5200, candidates.first().bitrateKbps)
     }
 
+
+    @Test
+    fun extractsPlayAddrSrcAndAlternateCodecPlaybackFields() {
+        val payload = """
+            {
+              "aweme_detail": {
+                "video": {
+                  "bit_rate": [
+                    {
+                      "bit_rate": 5200000,
+                      "playAddr": [
+                        {"src": "https://cdn.example.org/playaddr-src.mp4?watermark=0"}
+                      ]
+                    },
+                    {
+                      "bit_rate": 4800000,
+                      "play_addr_h264": {
+                        "url_list": ["https://cdn.example.org/h264.mp4?watermark=0"]
+                      }
+                    },
+                    {
+                      "bit_rate": 4300000,
+                      "play_addr_bytevc1": {
+                        "url_list": ["https://cdn.example.org/bytevc1.mp4"]
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+        """.trimIndent()
+
+        val candidates = DouyinMediaExtractor.fromPayload(payload)
+        val byUrl = candidates.associateBy { it.url }
+
+        assertEquals(3, candidates.size)
+        assertTrue(byUrl.containsKey("https://cdn.example.org/playaddr-src.mp4?watermark=0"))
+        assertTrue(byUrl.containsKey("https://cdn.example.org/h264.mp4?watermark=0"))
+        assertTrue(byUrl.containsKey("https://cdn.example.org/bytevc1.mp4"))
+        assertEquals(
+            "douyin.bit_rate.playAddr",
+            byUrl.getValue("https://cdn.example.org/playaddr-src.mp4?watermark=0").sourceField
+        )
+        assertEquals(
+            "douyin.bit_rate.play_addr_h264",
+            byUrl.getValue("https://cdn.example.org/h264.mp4?watermark=0").sourceField
+        )
+    }
+
     @Test
     fun extractsDirectSsrVideoInfoResItemListWorkObject() {
         val payload = """
