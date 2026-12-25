@@ -395,6 +395,7 @@ class GuestWebResolverActivity : ComponentActivity() {
             candidates.values.filter { it.kind == com.linksaver.app.domain.MediaKind.VIDEO }
         ).take(MAX_VIDEO_PROBES)
 
+        val probeUserAgent = webView.settings.userAgentString
         lifecycleScope.launch {
             val semaphore = Semaphore(MAX_PARALLEL_PROBES)
             val probeResults = coroutineScope {
@@ -404,7 +405,7 @@ class GuestWebResolverActivity : ComponentActivity() {
                             DouyinMediaProbe.verify(
                                 candidate = candidate,
                                 referer = "https://www.douyin.com/",
-                                userAgent = webView.settings.userAgentString
+                                userAgent = probeUserAgent
                             )
                         }
                     }
@@ -471,6 +472,8 @@ class GuestWebResolverActivity : ComponentActivity() {
     private fun safeHost(value: String): String = runCatching { URI(value).host.orEmpty() }.getOrDefault("")
 
     companion object {
+        private const val MAX_VIDEO_PROBES = 16
+        private const val MAX_PARALLEL_PROBES = 4
         const val EXTRA_SHARE_TEXT = "share_text"
         const val EXTRA_CANDIDATES_JSON = "candidates_json"
         const val EXTRA_PAGE_URL = "page_url"
