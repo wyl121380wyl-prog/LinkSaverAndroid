@@ -152,6 +152,13 @@ object DouyinMediaExtractor {
             is JSONObject -> {
                 value.optJSONObject("aweme_detail")?.let(output::add)
                 value.optJSONObject("videoDetail")?.let(output::add)
+                // SSR share pages may expose videoInfoRes.item_list[0] directly,
+                // without wrapping the work in "aweme_detail".
+                if (value.optJSONObject("video") != null &&
+                    (value.has("aweme_id") || value.has("item_id") || value.has("desc"))
+                ) {
+                    output.add(value)
+                }
                 val keys = value.keys()
                 while (keys.hasNext()) collectDetails(value.opt(keys.next()), output, depth + 1)
             }
