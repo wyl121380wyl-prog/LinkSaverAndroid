@@ -299,6 +299,9 @@ class HelloTikWebActivity : ComponentActivity() {
     private inner class ParseBridge {
         @JavascriptInterface
         fun onParseResponse(url: String, body: String, httpStatus: Int) {
+            val parseHost = runCatching { URI(url).host.orEmpty().lowercase() }.getOrDefault("")
+            val parsePath = runCatching { URI(url).path.orEmpty() }.getOrDefault("")
+            if (!(parseHost == "www.hellotik.app" || parseHost == "hellotik.app") || parsePath != "/api/parse") return
             if (!currentPageUrl.contains("hellotik.app", ignoreCase = true)) return
             if (body.length > 5_000_000 || httpStatus !in 200..299) {
                 runOnUiThread { status.text = "HelloTik 解析请求返回 HTTP $httpStatus，未提取下载选项。" }
