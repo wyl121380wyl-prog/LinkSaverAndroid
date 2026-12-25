@@ -23,6 +23,14 @@ import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import com.linksaver.app.domain.CandidateExtractor
 import com.linksaver.app.domain.DouyinMediaExtractor
 import com.linksaver.app.domain.MediaCandidate
@@ -61,7 +69,7 @@ class GuestWebResolverActivity : ComponentActivity() {
     private var workCoverUrl: String? = null
     private var workDurationMs: Long? = null
 
-    private val timeoutRunnable = Runnable { finishWithResults("公开页面检查结束") }
+    private val timeoutRunnable = Runnable { finishWithResults("抖音公开作品页检查超时") }
     private val snapshotRunnable = object : Runnable {
         override fun run() {
             if (settled) return
@@ -114,7 +122,7 @@ class GuestWebResolverActivity : ComponentActivity() {
             }
         }
         handler.postDelayed(snapshotRunnable, 2600)
-        handler.postDelayed(timeoutRunnable, 18000)
+        handler.postDelayed(timeoutRunnable, 28000)
     }
 
     /**
@@ -373,7 +381,7 @@ class GuestWebResolverActivity : ComponentActivity() {
         ) return
 
         if (candidate.url.startsWith("https://") && candidate.url.length < 8192) {
-            candidates.putIfAbsent(candidate.kind.name + "|" + candidate.url, candidate.copy(referer = candidate.referer ?: finalPageUrl))
+            candidates.putIfAbsent(candidate.kind.name + "|" + candidate.url, candidate.copy(referer = candidate.referer ?: "https://www.douyin.com/"))
         }
     }
 
@@ -382,34 +390,76 @@ class GuestWebResolverActivity : ComponentActivity() {
         settled = true
         handler.removeCallbacks(timeoutRunnable)
         handler.removeCallbacks(snapshotRunnable)
-        val ordered = com.linksaver.app.domain.CandidateRanking.rank(candidates.values.toList())
-        val output = JSONArray().apply { ordered.forEach { put(it.toJson()) } }
-        val diagnostics = JSONObject().apply {
-            put("platform", currentPlatform?.name ?: "UNKNOWN")
-            put("finalPageUrl", finalPageUrl ?: JSONObject.NULL)
-            put("jsonResponses", jsonResponses)
-            put("detailResponses", detailResponses)
-            put("runtimeRootsFound", runtimeRootsFound)
-            put("domVideos", domVideoCount)
-            put("domImages", domImageCount)
-            put("mediaCandidates", ordered.size)
-            put("errors", JSONArray(errors.take(20)))
+
+        val rawVideoCandidates = com.linksaver.app.domain.CandidateRanking.rank(
+            candidates.values.filter { it.kind == com.linksaver.app.domain.MediaKind.VIDEO }
+        ).take(MAX_VIDEO_PROBES)
+
+        lifecycleScope.launch {
+            val semaphore = Semaphore(MAX_PARALLEL_PROBES)
+            val probeResults = coroutineScope {
+                rawVideoCandidates.map { candidate ->
+                    async(Dispatchers.IO) {
+                        semaphore.withPermit {
+                            DouyinMediaProbe.verify(
+                                candidate = candidate,
+                                referer = "https://www.douyin.com/",
+                                userAgent = webView.settings.userAgentString
+                            )
+                        }
+                    }
+                }.awaitAll()
+            }
+            val ordered = com.linksaver.app.domain.CandidateRanking.rank(
+                probeResults.mapNotNull { it.candidate }
+            )
+            val failedProbes = probeResults.filter { it.candidate == null }
+            failedProbes.take(8).forEach { result ->
+                errors += "媒体探测失败：HTTP ${result.httpStatus ?: "-"}，${result.contentType ?: "未知类型"}，${result.failure ?: "未知原因"}"
+            }
+
+            val output = JSONArray().apply { ordered.forEach { put(it.toJson()) } }
+            val diagnostics = JSONObject().apply {
+                put("platform", currentPlatform?.name ?: "UNKNOWN")
+                put("finalPageUrl", finalPageUrl ?: JSONObject.NULL)
+                put("jsonResponses", jsonResponses)
+                put("detailResponses", detailResponses)
+                put("runtimeRootsFound", runtimeRootsFound)
+                put("domVideos", domVideoCount)
+                put("domImages", domImageCount)
+                put("rawVideoCandidates", rawVideoCandidates.size)
+                put("probeAttempts", probeResults.size)
+                put("probePassed", ordered.size)
+                put("probeFailed", failedProbes.size)
+                put("mediaCandidates", ordered.size)
+                put("errors", JSONArray(errors.take(20)))
+            }
+            val finalMessage = when {
+                ordered.isNotEmpty() -> "$message：找到并验证了 ${ordered.size} 个视频源（探测 ${probeResults.size} 个候选）。"
+                rawVideoCandidates.isNotEmpty() -> "发现 ${rawVideoCandidates.size} 个候选地址，但没有通过真实视频响应检查；请查看诊断信息。"
+                jsonResponses == 0 -> "没有捕获到抖音作品详情数据。可能是公开页面没有返回作品数据、页面验证未完成，或抖音改变了请求方式。"
+                else -> "捕获到 ${jsonResponses} 个 JSON 响应（其中详情响应 ${detailResponses} 个），但没有提取到可验证的视频源。"
+            }
+            val data = Intent().apply {
+                putExtra(EXTRA_CANDIDATES_JSON, output.toString())
+                putExtra(EXTRA_PAGE_URL, finalPageUrl)
+                putExtra(EXTRA_MESSAGE, finalMessage)
+                putExtra(EXTRA_ERRORS, errors.take(12).joinToString("\n"))
+                putExtra(EXTRA_DIAGNOSTICS, diagnostics.toString())
+                putExtra(EXTRA_TITLE, workTitle)
+                putExtra(EXTRA_AUTHOR, workAuthor)
+                putExtra(EXTRA_COVER_URL, workCoverUrl)
+                putExtra(EXTRA_DURATION_MS, workDurationMs ?: -1L)
+            }
+            runCatching {
+                webView.stopLoading()
+                webView.loadUrl("about:blank")
+                webView.destroy()
+            }
+            setResult(if (ordered.isNotEmpty()) Activity.RESULT_OK else Activity.RESULT_CANCELED, data)
+            finish()
+            overridePendingTransition(0, 0)
         }
-        val data = Intent().apply {
-            putExtra(EXTRA_CANDIDATES_JSON, output.toString())
-            putExtra(EXTRA_PAGE_URL, finalPageUrl)
-            putExtra(EXTRA_MESSAGE, if (ordered.isEmpty()) "$message：没有从${currentPlatform?.label}公开页面发现可下载媒体资源。" else "$message：发现 ${ordered.size} 个媒体候选。")
-            putExtra(EXTRA_ERRORS, errors.take(12).joinToString("\n"))
-            putExtra(EXTRA_DIAGNOSTICS, diagnostics.toString())
-            putExtra(EXTRA_TITLE, workTitle)
-            putExtra(EXTRA_AUTHOR, workAuthor)
-            putExtra(EXTRA_COVER_URL, workCoverUrl)
-            putExtra(EXTRA_DURATION_MS, workDurationMs ?: -1L)
-        }
-        setResult(if (ordered.isNotEmpty()) Activity.RESULT_OK else Activity.RESULT_CANCELED, data)
-        runCatching { webView.stopLoading(); webView.loadUrl("about:blank"); webView.destroy() }
-        finish()
-        overridePendingTransition(0, 0)
     }
 
     override fun onDestroy() {
