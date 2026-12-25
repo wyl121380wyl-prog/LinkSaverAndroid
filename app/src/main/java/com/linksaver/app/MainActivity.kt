@@ -49,6 +49,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.linksaver.app.domain.CandidateRanking
 import com.linksaver.app.domain.LinkAnalyzer
 import com.linksaver.app.domain.LinkType
 import com.linksaver.app.domain.MediaCandidate
@@ -139,13 +140,39 @@ private fun LinkSaverApp(sharedText: String) {
             val arr = JSONArray(raw)
             (0 until arr.length()).mapNotNull { MediaCandidate.fromJson(arr.optJSONObject(it) ?: return@mapNotNull null) }
         }.getOrDefault(emptyList())
-        candidates = parsed
+
+        // Do not silently download a source the platform explicitly marks as watermarked.
+        val eligible = parsed.filter { it.watermark != WatermarkStatus.PLATFORM_MARKED_WATERMARKED }
+        val selected = CandidateRanking.rank(eligible).firstOrNull()
         val baseMessage = data?.getStringExtra(GuestWebResolverActivity.EXTRA_MESSAGE)
             ?: data?.getStringExtra(GuestWebResolverActivity.EXTRA_ERROR)
-            ?: if (parsed.isEmpty()) "未从公开页面中发现可下载的媒体资源。" else "解析完成。"
+            ?: "未从公开页面中发现可下载的媒体资源。"
         val diagnostics = data?.getStringExtra(GuestWebResolverActivity.EXTRA_DIAGNOSTICS)
-        status = if (parsed.isEmpty() && !diagnostics.isNullOrBlank()) "$baseMessage\n诊断信息：$diagnostics" else baseMessage
+
+        candidates = emptyList()
         activeTab = 0
+        if (selected == null) {
+            status = if (parsed.isNotEmpty()) {
+                "已找到媒体地址，但平台明确标记为带水印；为避免误下载，没有自动加入队列。"
+            } else if (!diagnostics.isNullOrBlank()) {
+                "$baseMessage\n诊断信息：$diagnostics"
+            } else baseMessage
+        } else {
+            val watermarkNote = when (selected.watermark) {
+                WatermarkStatus.PLATFORM_MARKED_CLEAR -> "平台字段标记无水印，尚未做画面级验证"
+                WatermarkStatus.UNKNOWN -> "水印状态未知"
+                WatermarkStatus.PLATFORM_MARKED_WATERMARKED -> "平台标记带水印"
+            }
+            status = "已解析到${selected.kind.label}（$watermarkNote），正在自动下载…"
+            runCatching {
+                downloads.enqueue(selected, data?.getStringExtra(GuestWebResolverActivity.EXTRA_PAGE_URL))
+            }.onSuccess {
+                tasks = downloads.tasks()
+                status = "解析成功，已自动加入下载队列。可在「下载」页查看进度。$watermarkNote"
+            }.onFailure {
+                status = "已解析到媒体资源，但自动下载失败：${it.message}"
+            }
+        }
     }
 
     Scaffold(
@@ -192,17 +219,24 @@ private fun LinkSaverApp(sharedText: String) {
                         when (analysis.type) {
                             LinkType.DIRECT_MEDIA -> {
                                 val kind = analysis.directKind
-                                candidates = listOf(MediaCandidate(
+                                val candidate = MediaCandidate(
                                     url = analysis.url!!,
                                     kind = kind,
                                     sourceField = "direct-link",
                                     watermark = WatermarkStatus.UNKNOWN
-                                ))
-                                status = "已识别${kind.label}直链。水印状态未知，下载前请确认内容使用权限。"
+                                )
+                                candidates = emptyList()
+                                status = "已识别${kind.label}直链，正在自动下载…"
+                                runCatching { downloads.enqueue(candidate) }
+                                    .onSuccess {
+                                        tasks = downloads.tasks()
+                                        status = "已识别直链，已自动加入下载队列。水印状态未知。"
+                                    }
+                                    .onFailure { status = "自动下载失败：${it.message}" }
                             }
                             LinkType.PLATFORM_SHARE -> {
                                 candidates = emptyList()
-                                status = "正在以未登录访客方式检查${analysis.platform?.label}公开页面…"
+                                status = "正在后台解析${analysis.platform?.label}分享内容，成功后自动下载… (不会显示网页)"
                                 resolverLauncher.launch(
                                     Intent(context, GuestWebResolverActivity::class.java)
                                         .putExtra(GuestWebResolverActivity.EXTRA_SHARE_TEXT, input)
@@ -251,7 +285,7 @@ private fun HomeScreen(
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text("SMART MEDIA SAVER", color = Color(0xFFB7E9D7), fontSize = 10.sp, fontWeight = FontWeight.Bold)
                     Text("保存喜欢的视频与图片", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 23.sp)
-                    Text("粘贴分享文案，自动提取链接并识别公开媒体资源。", color = Color(0xFFD8EEE5), fontSize = 12.sp)
+                    Text("粘贴分享文案，点击一次，自动识别媒体并下载到手机。", color = Color(0xFFD8EEE5), fontSize = 12.sp)
                     OutlinedTextField(
                         value = input,
                         onValueChange = onInput,
@@ -372,13 +406,13 @@ private fun SettingsScreen() {
         Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
             Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("LinkSaver Android 1.0", fontWeight = FontWeight.Bold, color = Ink)
-                Text("解析在手机本地 WebView 中执行；下载使用 Android 系统 DownloadManager。无需电脑 Node.js 服务。", color = Muted, fontSize = 12.sp)
+                Text("分享文案解析、公开页面媒体识别和直接媒体下载均在手机本地执行。后台解析不显示访客网页；下载由 Android 系统 DownloadManager 执行。", color = Muted, fontSize = 12.sp)
                 Divider()
                 Text("隐私", fontWeight = FontWeight.Bold, color = Ink)
                 Text("解析器使用新的临时访客页面，不要求输入平台账号密码，不导入用户账号 Cookie。", color = Muted, fontSize = 12.sp)
                 Divider()
                 Text("平台支持", fontWeight = FontWeight.Bold, color = Ink)
-                Text("当前五个平台共用公开页面解析器，会尝试读取网页元数据、运行时公开数据、DOM 图片/视频和媒体请求。各平台页面结构差异较大，并非五套经过真机验证的专用解析器；是否找到资源以实际页面返回为准。", color = Muted, fontSize = 12.sp)
+                Text("抖音使用专用作品详情媒体字段提取；其他平台目前仍使用公开页面候选提取。平台页面结构变化可能影响成功率，尚需逐平台真机验证。", color = Muted, fontSize = 12.sp)
                 Divider()
                 Text("水印与使用权", fontWeight = FontWeight.Bold, color = Ink)
                 Text("只选择平台正常公开提供且允许下载的资源。水印状态未知时如实显示；不擦除、裁切或覆盖其他创作者的署名。需要无水印原片时，请使用创作者提供或授权的原始文件。", color = Muted, fontSize = 12.sp)
