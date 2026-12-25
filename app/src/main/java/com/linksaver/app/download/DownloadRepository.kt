@@ -31,10 +31,19 @@ class DownloadRepository(private val context: Context) {
         val localUri: Uri?
     )
 
-    fun enqueue(candidate: MediaCandidate, pageReferer: String? = candidate.referer): Long {
+    fun enqueue(
+        candidate: MediaCandidate,
+        pageReferer: String? = candidate.referer,
+        userAgentOverride: String? = null,
+        suggestedFileName: String? = null
+    ): Long {
         validateCandidateUrl(candidate.url)
         val uri = Uri.parse(candidate.url)
-        val title = buildFileName(candidate, candidate.fileExtension)
+        val title = suggestedFileName
+            ?.let(::safeSuggestedFileName)
+            ?.takeIf { it.isNotBlank() }
+            ?.let { if (it.contains('.')) it else it + candidate.fileExtension }
+            ?: buildFileName(candidate, candidate.fileExtension)
         val request = DownloadManager.Request(uri)
             .setTitle(title)
             .setDescription("LinkSaver 媒体下载")
@@ -42,14 +51,22 @@ class DownloadRepository(private val context: Context) {
             .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
             .setAllowedOverMetered(true)
             .setAllowedOverRoaming(false)
-            .addRequestHeader("User-Agent", WebSettings.getDefaultUserAgent(context))
+            .addRequestHeader("User-Agent", userAgentOverride?.takeIf { it.isNotBlank() } ?: WebSettings.getDefaultUserAgent(context))
             .addRequestHeader("Accept", "*/*")
-        pageReferer?.takeIf { it.startsWith("https://") }?.let { request.addRequestHeader("Referer", it) }
-        // The resolver clears cookies before each parse and never provides login UI.
-        // Reuse only cookies the public page created in that temporary anonymous WebView session.
-        CookieManager.getInstance().getCookie(candidate.url)
+        pageReferer?.takeIf { it.startsWith("https://") }?.let {
+            request.addRequestHeader("Referer", it)
+            if (it.contains("hellotik.app", ignoreCase = true)) {
+                request.addRequestHeader("Origin", "https://www.hellotik.app")
+            }
+        }
+
+        // Prefer cookies associated with the media host; if absent, reuse the parser page
+        // session cookie. Some media hosts authorize requests by the referring page context.
+        val cookie = CookieManager.getInstance().getCookie(candidate.url)
             ?.takeIf { it.isNotBlank() }
-            ?.let { request.addRequestHeader("Cookie", it) }
+            ?: pageReferer?.let { CookieManager.getInstance().getCookie(it) }
+                ?.takeIf { it.isNotBlank() }
+        cookie?.let { request.addRequestHeader("Cookie", it) }
 
         val directory = when (candidate.kind) {
             MediaKind.IMAGE -> Environment.DIRECTORY_PICTURES
@@ -63,6 +80,61 @@ class DownloadRepository(private val context: Context) {
         prefs.edit().putString(KEY_IDS, JSONArray(ids).toString()).apply()
         prefs.edit().putString("title_$id", title).putString("mime_$id", candidate.mimeType).apply()
         return id
+    }
+
+    /**
+     * Enqueue a direct media URL exposed by the HelloTik page's normal download flow.
+     * The website itself performs parsing; this method only transfers the selected file.
+     */
+    fun enqueueWebResult(
+        url: String,
+        mimeType: String?,
+        contentDisposition: String?,
+        referer: String,
+        userAgent: String?
+    ): Long {
+        val lowerMime = mimeType.orEmpty().substringBefore(';').trim().lowercase(Locale.ROOT)
+        val pathExtension = runCatching {
+            URI(url).path.substringAfterLast('.', "").lowercase(Locale.ROOT)
+        }.getOrDefault("")
+        val kind = when {
+            lowerMime.startsWith("image/") -> MediaKind.IMAGE
+            lowerMime.startsWith("audio/") -> MediaKind.AUDIO
+            lowerMime.startsWith("video/") -> MediaKind.VIDEO
+            pathExtension in setOf("jpg", "jpeg", "png", "webp", "gif", "avif", "bmp") -> MediaKind.IMAGE
+            pathExtension in setOf("mp3", "m4a", "aac", "ogg", "opus", "wav", "flac") -> MediaKind.AUDIO
+            else -> MediaKind.VIDEO
+        }
+        val candidate = MediaCandidate(
+            url = url,
+            kind = kind,
+            sourceField = "hellotik-web-download",
+            referer = referer
+        )
+        return enqueue(
+            candidate = candidate,
+            pageReferer = referer,
+            userAgentOverride = userAgent,
+            suggestedFileName = filenameFromContentDisposition(contentDisposition)
+        )
+    }
+
+    private fun filenameFromContentDisposition(value: String?): String? {
+        if (value.isNullOrBlank()) return null
+        val encoded = Regex("filename\\\\*\\\\s*=\\\\s*UTF-8''([^;]+)", RegexOption.IGNORE_CASE)
+            .find(value)?.groupValues?.getOrNull(1)
+        val plain = Regex("filename\\\\s*=\\\\s*\\\"?([^\\\";]+)", RegexOption.IGNORE_CASE)
+            .find(value)?.groupValues?.getOrNull(1)
+        val raw = encoded ?: plain ?: return null
+        return runCatching { Uri.decode(raw.trim().trim('"')) }.getOrDefault(raw.trim().trim('"'))
+    }
+
+    private fun safeSuggestedFileName(value: String): String {
+        val leaf = value.substringAfterLast('/').substringAfterLast('\\\\')
+        return leaf
+            .replace(Regex("[\\\\p{Cntrl}/\\\\\\\\:*?\\\"<>|]"), "_")
+            .trim()
+            .take(120)
     }
 
     fun tasks(): List<Task> = getIds().asReversed().mapNotNull { id ->
