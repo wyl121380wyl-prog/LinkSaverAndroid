@@ -51,7 +51,11 @@ class DownloadRepository(private val context: Context) {
             ?.takeIf { it.isNotBlank() }
             ?.let { request.addRequestHeader("Cookie", it) }
 
-        val directory = if (candidate.kind == MediaKind.IMAGE) Environment.DIRECTORY_PICTURES else Environment.DIRECTORY_MOVIES
+        val directory = when (candidate.kind) {
+            MediaKind.IMAGE -> Environment.DIRECTORY_PICTURES
+            MediaKind.AUDIO -> Environment.DIRECTORY_MUSIC
+            else -> Environment.DIRECTORY_MOVIES
+        }
         request.setDestinationInExternalPublicDir(directory, "LinkSaver/$title")
         request.allowScanningByMediaScanner()
         val id = manager.enqueue(request)
@@ -137,7 +141,11 @@ class DownloadRepository(private val context: Context) {
     private fun buildFileName(candidate: MediaCandidate, extension: String): String {
         val platform = "LinkSaver"
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-        val kind = if (candidate.kind == MediaKind.IMAGE) "image" else "video"
+        val kind = when (candidate.kind) {
+            MediaKind.IMAGE -> "image"
+            MediaKind.AUDIO -> "audio"
+            else -> "video"
+        }
         return "${platform}_${kind}_$stamp$extension"
     }
 
