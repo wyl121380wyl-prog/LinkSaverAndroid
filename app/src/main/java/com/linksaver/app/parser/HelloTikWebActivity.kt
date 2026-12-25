@@ -297,7 +297,7 @@ class HelloTikWebActivity : ComponentActivity() {
         webView.evaluateJavascript(script, null)
     }
 
-    private inner class ParseBridge {
+    inner class ParseBridge {
         @JavascriptInterface
         fun onParseResponse(url: String, body: String, httpStatus: Int) {
             val parseHost = runCatching { URI(url).host.orEmpty().lowercase() }.getOrDefault("")
@@ -437,9 +437,8 @@ class HelloTikWebActivity : ComponentActivity() {
         val path = when (platform) {
             Platform.DOUYIN -> "/zh/douyin"
             Platform.XIAOHONGSHU -> "/zh/rednote"
-            Platform.BILIBILI -> "/zh/bilibili"
             Platform.KUAISHOU -> "/zh/kuaishou"
-            Platform.WEIBO, null -> "/zh"
+            Platform.BILIBILI, Platform.WEIBO, null -> "/zh"
         }
         return "https://www.hellotik.app$path"
     }
