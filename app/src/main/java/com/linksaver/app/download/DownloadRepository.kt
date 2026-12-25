@@ -55,18 +55,13 @@ class DownloadRepository(private val context: Context) {
             .addRequestHeader("Accept", "*/*")
         pageReferer?.takeIf { it.startsWith("https://") }?.let {
             request.addRequestHeader("Referer", it)
-            if (it.contains("hellotik.app", ignoreCase = true)) {
-                request.addRequestHeader("Origin", "https://www.hellotik.app")
-            }
         }
 
-        // Prefer cookies associated with the media host; if absent, reuse the parser page
-        // session cookie. Some media hosts authorize requests by the referring page context.
-        val cookie = CookieManager.getInstance().getCookie(candidate.url)
+        // Only send cookies scoped to the actual media host. Never copy HelloTik's
+        // first-party session cookie to an unrelated CDN domain.
+        CookieManager.getInstance().getCookie(candidate.url)
             ?.takeIf { it.isNotBlank() }
-            ?: pageReferer?.let { CookieManager.getInstance().getCookie(it) }
-                ?.takeIf { it.isNotBlank() }
-        cookie?.let { request.addRequestHeader("Cookie", it) }
+            ?.let { request.addRequestHeader("Cookie", it) }
 
         val directory = when (candidate.kind) {
             MediaKind.IMAGE -> Environment.DIRECTORY_PICTURES
