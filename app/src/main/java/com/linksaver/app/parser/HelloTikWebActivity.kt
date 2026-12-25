@@ -245,7 +245,7 @@ class HelloTikWebActivity : ComponentActivity() {
               function isParseUrl(value) {
                 try {
                   const u = new URL(String(value || ''), location.href);
-                  return u.origin === location.origin && /\\/api\\/parse\\/?$/i.test(u.pathname);
+                  return u.origin === location.origin && /\/api\/parse\/?$/i.test(u.pathname);
                 } catch(e) { return false; }
               }
               function deliver(url, body, status) {
