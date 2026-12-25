@@ -40,6 +40,48 @@ class DouyinMediaExtractorTest {
     }
 
     @Test
+    fun extractsDirectSsrVideoInfoResItemListWorkObject() {
+        val payload = """
+            {
+              "loaderData": {
+                "video_(id)/page": {
+                  "videoInfoRes": {
+                    "item_list": [
+                      {
+                        "aweme_id": "123456789",
+                        "desc": "SSR work title",
+                        "author": {"nickname": "SSR author"},
+                        "video": {
+                          "width": 1080,
+                          "height": 1920,
+                          "bit_rate": [
+                            {
+                              "bit_rate": 4500000,
+                              "play_addr": {
+                                "url_list": ["https://cdn.example.org/ssr-clean.mp4?watermark=0"]
+                              }
+                            }
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+        """.trimIndent()
+
+        val candidates = DouyinMediaExtractor.fromPayload(payload)
+        val metadata = DouyinMediaExtractor.metadataFromPayload(payload)!!
+
+        assertEquals(1, candidates.size)
+        assertEquals("https://cdn.example.org/ssr-clean.mp4?watermark=0", candidates.single().url)
+        assertEquals(WatermarkStatus.PLATFORM_MARKED_CLEAR, candidates.single().watermark)
+        assertEquals("SSR work title", metadata.getString("title"))
+        assertEquals("SSR author", metadata.getString("author"))
+    }
+
+    @Test
     fun supportsSsrVideoDetailPlaybackApiFallback() {
         val payload = """
             {
