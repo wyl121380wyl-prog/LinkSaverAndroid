@@ -354,6 +354,12 @@ class GuestWebResolverActivity : ComponentActivity() {
     }
 
     private fun addCandidate(candidate: MediaCandidate) {
+        // Douyin's download_addr is not the source used by the dedicated resolver.
+        // Keep only normal playback candidates from the detail extractor or page playback.
+        if (currentPlatform == Platform.DOUYIN &&
+            candidate.sourceField.equals("download_addr", ignoreCase = true)
+        ) return
+
         if (candidate.url.startsWith("https://") && candidate.url.length < 8192) {
             candidates.putIfAbsent(candidate.kind.name + "|" + candidate.url, candidate.copy(referer = candidate.referer ?: finalPageUrl))
         }
