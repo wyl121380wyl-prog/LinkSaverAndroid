@@ -99,6 +99,55 @@ class DouyinMediaExtractorTest {
     }
 
     @Test
+    fun extractsPublicMusicPlayUrlAsSeparateAudioCandidate() {
+        val payload = """
+            {
+              "aweme_detail": {
+                "desc": "Sample work",
+                "author": {"nickname": "Creator"},
+                "video": {
+                  "duration": 15300,
+                  "play_addr": {"url_list": ["https://cdn.example.org/video.mp4"]}
+                },
+                "music": {
+                  "play_url": {"url_list": ["https://cdn.example.org/soundtrack.mp3"]}
+                }
+              }
+            }
+        """.trimIndent()
+
+        val candidates = DouyinMediaExtractor.fromPayload(payload)
+        val audio = candidates.single { it.kind == MediaKind.AUDIO }
+
+        assertEquals("https://cdn.example.org/soundtrack.mp3", audio.url)
+        assertEquals(".mp3", audio.fileExtension)
+        assertEquals("audio/mpeg", audio.mimeType)
+    }
+
+    @Test
+    fun extractsWorkTitleAuthorDurationAndCoverFromDetailJson() {
+        val payload = """
+            {
+              "aweme_detail": {
+                "desc": "A test title",
+                "author": {"nickname": "Test Creator"},
+                "video": {
+                  "duration": 15300,
+                  "cover": {"url_list": ["https://cdn.example.org/cover.jpg"]}
+                }
+              }
+            }
+        """.trimIndent()
+
+        val info = DouyinMediaExtractor.metadataFromPayload(payload)!!
+
+        assertEquals("A test title", info.getString("title"))
+        assertEquals("Test Creator", info.getString("author"))
+        assertEquals(15300L, info.getLong("durationMs"))
+        assertEquals("https://cdn.example.org/cover.jpg", info.getString("coverUrl"))
+    }
+
+    @Test
     fun neverClaimsNoWatermarkWithoutExplicitPlatformField() {
         val payload = """
             {
