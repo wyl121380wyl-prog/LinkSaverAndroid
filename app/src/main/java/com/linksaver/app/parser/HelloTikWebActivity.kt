@@ -7,6 +7,7 @@ import android.view.Gravity
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.DownloadListener
+import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
@@ -15,10 +16,13 @@ import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import com.linksaver.app.domain.LinkAnalyzer
+import com.linksaver.app.domain.MediaCandidate
+import com.linksaver.app.domain.MediaKind
 import com.linksaver.app.domain.Platform
 import com.linksaver.app.download.DownloadRepository
 import org.json.JSONObject
@@ -37,6 +41,8 @@ class HelloTikWebActivity : ComponentActivity() {
     private lateinit var status: TextView
     private lateinit var progress: ProgressBar
     private lateinit var downloads: DownloadRepository
+    private lateinit var resultsPanel: LinearLayout
+    @Volatile private var currentPageUrl: String = ""
     private var pageUrl: String = "https://www.hellotik.app/zh/douyin"
     private var shareUrl: String = ""
 
@@ -113,6 +119,16 @@ class HelloTikWebActivity : ComponentActivity() {
                 1f
             )
         }
+        resultsPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            setBackgroundColor(Color.rgb(245, 248, 247))
+        }
+        val resultsScroll = ScrollView(this).apply {
+            visibility = ViewGroup.GONE
+            isFillViewport = true
+            addView(resultsPanel)
+        }
 
         root.addView(toolbar)
         root.addView(status)
@@ -121,6 +137,10 @@ class HelloTikWebActivity : ComponentActivity() {
             dp(3)
         ))
         root.addView(webView)
+        root.addView(resultsScroll, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            dp(200)
+        ))
         setContentView(root)
     }
 
@@ -137,6 +157,7 @@ class HelloTikWebActivity : ComponentActivity() {
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             userAgentString = WebSettings.getDefaultUserAgent(this@HelloTikWebActivity)
         }
+        webView.addJavascriptInterface(ParseBridge(), "LinkSaverBridge")
         webView.webChromeClient = object : WebChromeClient() {
             override fun onProgressChanged(view: WebView, newProgress: Int) {
                 progress.visibility = if (newProgress in 1..99) ProgressBar.VISIBLE else ProgressBar.GONE
@@ -147,8 +168,14 @@ class HelloTikWebActivity : ComponentActivity() {
             }
         }
         webView.webViewClient = object : WebViewClient() {
+            override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
+                currentPageUrl = url
+            }
+
             override fun onPageFinished(view: WebView, url: String) {
                 super.onPageFinished(view, url)
+                currentPageUrl = url
+                installParseResponseHook()
                 // Prefill the site's own input. The user still taps the site's Parse
                 // button so its normal browser-side ticket/session logic is preserved.
                 prefillShareUrl()
@@ -203,6 +230,148 @@ class HelloTikWebActivity : ComponentActivity() {
         webView.setDownloadListener(DownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
             enqueueWebDownload(url, userAgent, contentDisposition, mimeType)
         })
+    }
+
+    /**
+     * Observe only the response to HelloTik's own parse request after the user clicks
+     * the page's Parse button. The request itself, its ticket and its anti-bot checks
+     * remain entirely inside the original webpage.
+     */
+    private fun installParseResponseHook() {
+        val script = """
+            (function(){
+              if (window.__linkSaverParseHookInstalled) return;
+              window.__linkSaverParseHookInstalled = true;
+              function isParseUrl(value) {
+                try {
+                  const u = new URL(String(value || ''), location.href);
+                  return u.origin === location.origin && /\\/api\\/parse\\/?$/i.test(u.pathname);
+                } catch(e) { return false; }
+              }
+              function deliver(url, body, status) {
+                try {
+                  if (body && body.length <= 5000000 && window.LinkSaverBridge) {
+                    window.LinkSaverBridge.onParseResponse(String(url), String(body), Number(status || 0));
+                  }
+                } catch(e) {}
+              }
+              const oldFetch = window.fetch;
+              if (oldFetch) {
+                window.fetch = function() {
+                  const args = arguments;
+                  const requestUrl = args[0] && args[0].url ? args[0].url : args[0];
+                  return oldFetch.apply(this, args).then(function(response) {
+                    if (isParseUrl(requestUrl)) {
+                      try {
+                        const clone = response.clone();
+                        clone.text().then(function(body) { deliver(requestUrl, body, response.status); }).catch(function(){});
+                      } catch(e) {}
+                    }
+                    return response;
+                  });
+                };
+              }
+              const oldOpen = XMLHttpRequest.prototype.open;
+              XMLHttpRequest.prototype.open = function(method, url) {
+                this.__linkSaverUrl = String(url || '');
+                return oldOpen.apply(this, arguments);
+              };
+              const oldSend = XMLHttpRequest.prototype.send;
+              XMLHttpRequest.prototype.send = function() {
+                if (isParseUrl(this.__linkSaverUrl)) {
+                  const xhr = this;
+                  xhr.addEventListener('load', function() {
+                    try {
+                      const body = xhr.responseType === 'json'
+                        ? JSON.stringify(xhr.response)
+                        : (xhr.responseText || '');
+                      deliver(xhr.__linkSaverUrl, body, xhr.status);
+                    } catch(e) {}
+                  });
+                }
+                return oldSend.apply(this, arguments);
+              };
+            })();
+        """.trimIndent()
+        webView.evaluateJavascript(script, null)
+    }
+
+    private inner class ParseBridge {
+        @JavascriptInterface
+        fun onParseResponse(url: String, body: String, httpStatus: Int) {
+            if (!currentPageUrl.contains("hellotik.app", ignoreCase = true)) return
+            if (body.length > 5_000_000 || httpStatus !in 200..299) {
+                runOnUiThread { status.text = "HelloTik 解析请求返回 HTTP $httpStatus，未提取下载选项。" }
+                return
+            }
+            val items = HelloTikResultExtractor.extract(body, "https://www.hellotik.app/")
+            runOnUiThread {
+                if (items.isEmpty()) {
+                    status.text = "已收到 HelloTik 解析响应，但没有识别到可直接下载的媒体地址。可能是图片/视频流或响应结构发生变化。"
+                    return@runOnUiThread
+                }
+                showNativeDownloadOptions(items)
+                status.text = "已读取 HelloTik 解析结果：视频 ${items.count { it.kind == MediaKind.VIDEO }} 项，图片 ${items.count { it.kind == MediaKind.IMAGE }} 项，音频 ${items.count { it.kind == MediaKind.AUDIO }} 项。"
+            }
+        }
+    }
+
+    private fun showNativeDownloadOptions(items: List<MediaCandidate>) {
+        resultsPanel.removeAllViews()
+        resultsPanel.visibility = ViewGroup.VISIBLE
+
+        val heading = TextView(this).apply {
+            text = "LinkSaver 下载选项（来自 HelloTik 解析响应）"
+            textSize = 13f
+            setTextColor(Color.rgb(28, 44, 39))
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+        }
+        resultsPanel.addView(heading)
+
+        items.forEachIndexed { index, candidate ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(5), 0, dp(5))
+            }
+            val kind = when (candidate.kind) {
+                MediaKind.VIDEO -> "视频"
+                MediaKind.IMAGE -> "图片"
+                MediaKind.AUDIO -> "音频"
+                MediaKind.UNKNOWN -> "媒体"
+            }
+            val detail = buildList {
+                if (candidate.width != null && candidate.height != null) add("${candidate.width}×${candidate.height}")
+                candidate.bitrateKbps?.let { add("$it kbps") }
+            }.joinToString(" · ")
+            val label = TextView(this).apply {
+                text = if (detail.isBlank()) "$kind ${index + 1}" else "$kind ${index + 1} · $detail"
+                textSize = 12f
+                setTextColor(Color.rgb(55, 70, 65))
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            val button = Button(this).apply {
+                text = "下载"
+                setOnClickListener {
+                    runCatching {
+                        downloads.enqueue(
+                            candidate = candidate,
+                            pageReferer = "https://www.hellotik.app/",
+                            userAgentOverride = webView.settings.userAgentString
+                        )
+                    }.onSuccess {
+                        status.text = "已加入 Android 下载队列，可返回 LinkSaver 的「下载」页查看进度。"
+                        Toast.makeText(this@HelloTikWebActivity, "已加入下载队列", Toast.LENGTH_SHORT).show()
+                    }.onFailure {
+                        status.text = "下载任务创建失败：${it.message}"
+                        Toast.makeText(this@HelloTikWebActivity, "下载任务创建失败：${it.message}", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+            row.addView(label)
+            row.addView(button)
+            resultsPanel.addView(row)
+        }
     }
 
     private fun prefillShareUrl() {
