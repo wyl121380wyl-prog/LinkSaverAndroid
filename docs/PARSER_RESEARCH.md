@@ -52,27 +52,30 @@ This is a representative review of active/open-source implementations and their 
 
 ## Conclusions
 
-1. The user-facing workflow should be paste/share -> one tap -> background resolve -> automatic queueing. A visible intermediate browser window and a second manual download tap are not necessary UX steps.
-2. Link parsing should be separated from downloading. The parser should return structured candidates and diagnostics; a single download coordinator should choose the best eligible candidate and enqueue it.
-3. Platforms should ultimately have dedicated handlers (URL normalization, response parsing, media-kind handling, request headers), with a generic fallback only for unknown sites.
-4. For Douyin, parsing should prefer actual playback variants from `video.bit_rate[].play_addr` or SSR `video.bitRateList[].playApi`, ranked by bitrate/quality, rather than indiscriminately treating any URL or `download_addr` as the source.
-5. A URL field or a path that looks like a playback URL does not prove that the media is unwatermarked. If the platform explicitly marks a resource as watermarked, LinkSaver should not silently download it as a watermark-free result. If the watermark status is unknown, the UI must say so. The app must not erase, crop, mask or replace creator attribution.
-6. No single project guarantees that every Douyin link, image note, private post, region-limited post or verification-gated post is downloadable. The public page must actually expose an accessible media source.
+1. The user-facing workflow should be paste/share -> one tap -> background resolve -> result card with actual work metadata and available media variants. The user then selects the desired file. A visible intermediate browser window is not necessary UX.
+2. Link parsing should be separated from downloading. The parser returns structured candidates and diagnostics; the UI groups those by video quality, public audio tracks and images; the download repository handles the selected file.
+3. Platforms should ultimately have dedicated handlers (URL normalization, response parsing, media-kind handling, request headers), with a generic fallback only for sites without a verified handler.
+4. For Douyin, parsing should prefer actual playback variants from `video.bit_rate[].play_addr` or SSR `video.bitRateList[].playApi`, ranked by resolution/bitrate, rather than indiscriminately treating any URL or `download_addr` as the source.
+5. A URL field or a path that looks like a playback URL does not prove that the media is unwatermarked. If the platform explicitly marks a resource as watermarked, LinkSaver should not offer it as a watermark-free option. If the status is unknown, the UI must say so. The app must not erase, crop, mask or replace creator attribution.
+6. “省流 / 小体积” currently means choosing a lower-bitrate source the platform actually returned. It is not a transcoding/compression operation. “Audio” currently means a separately exposed public music/audio URL; complete demuxing of the mixed audio track from arbitrary downloaded video is not implemented.
+7. No single project guarantees that every Douyin link, image note, private post, region-limited post or verification-gated post is downloadable. The public page must actually expose an accessible media source.
 
 ## Changes made in this revision
 
 - Replaced the visible guest-browser UI with a transparent background WebView activity. The WebView still runs internally to capture public page responses, but the user should remain on the LinkSaver screen.
 - Added a dedicated Kotlin Douyin media extractor for aweme detail / SSR playback fields, including bitrate variants, URL-list and array-style address shapes.
 - Excluded `download_addr` from the default Douyin candidate pool. This is a source-selection policy, not a watermark-removal method.
-- Changed the result callback to automatically select the highest-ranked candidate that is not explicitly marked as watermarked and enqueue it.
-- Added a guard for Douyin `/video/` routes: only a video candidate may be auto-downloaded; if only a cover/poster image is discovered, the app reports that no video stream was found.
-- Changed direct HTTPS media links to enqueue automatically as well.
-- Added unit tests for bitrate selection, SSR playback data, object/array URL shapes, explicit/unknown watermark metadata, segmented-stream rejection and safe candidate selection.
+- Changed the resolver result contract to return title, author, cover URL and duration where the public work JSON exposes them.
+- Added a result card with cover preview, available video quality variants, separately exposed audio candidates, image options and per-item download actions.
+- Added an optional Coil image loader to show the work cover returned by the public data.
+- Added audio media MIME types and saves audio files under Music/LinkSaver.
+- Added unit tests for bitrate selection, SSR playback data, object/array URL shapes, work metadata, public audio URLs, explicit/unknown watermark metadata and segmented-stream rejection.
+- Added a JVM test dependency on the real `org.json` implementation because Android SDK JSON classes are stubs in local JVM unit tests.
 
 ## Remaining work / validation
 
 - This first revision still obtains page response data from an internal Android WebView. It removes the visible navigation but is not a native HTTP-only extractor.
 - Only Douyin has a dedicated extractor in this revision. Xiaohongshu, Bilibili, Weibo and Kuaishou still use the generic public-page fallback and need individual handlers.
-- The current direct downloader supports progressive HTTPS media files. HLS/DASH remuxing, image-album export and mixed Slides export remain future work.
+- The current direct downloader supports progressive HTTPS media files. HLS/DASH remuxing, image-album ZIP export, mixed Slides export, video transcoding/compression and demuxing the full mixed audio track remain future work.
 - Build success and unit tests do not prove live page extraction. The exact user-supplied share text and a real Android device/network are required to verify the complete end-to-end flow.
 - A platform metadata flag such as `has_watermark=false` is not a frame-by-frame visual check. A resource whose status is `UNKNOWN` may still show a watermark after download.
