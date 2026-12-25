@@ -1,7 +1,6 @@
 package com.linksaver.app.parser
 
 import android.annotation.SuppressLint
-import android.app.DownloadManager
 import android.graphics.Color
 import android.os.Bundle
 import android.view.Gravity
@@ -19,7 +18,6 @@ import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
-import androidx.activity.OnBackPressedCallback
 import com.linksaver.app.domain.LinkAnalyzer
 import com.linksaver.app.domain.Platform
 import com.linksaver.app.download.DownloadRepository
@@ -154,16 +152,51 @@ class HelloTikWebActivity : ComponentActivity() {
                 // Prefill the site's own input. The user still taps the site's Parse
                 // button so its normal browser-side ticket/session logic is preserved.
                 prefillShareUrl()
+                // Some front ends mount their input shortly after DOM load.
+                webView.postDelayed({ if (!isFinishing) prefillShareUrl() }, 700)
                 status.text = "链接已填入（如输入框未显示，请手动粘贴），点击网页中的“解析视频”。"
             }
 
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val uri = request.url
                 if (!uri.scheme.equals("https", true)) return true
-                val host = uri.host.orEmpty().lowercase()
-                // Keep normal HelloTik navigation inside the app. The media download
-                // listener below handles direct file downloads before they are rendered.
-                return !(host == "hellotik.app" || host.endsWith(".hellotik.app"))
+
+                val pathAndQuery = (uri.path.orEmpty() + "?" + uri.query.orEmpty()).lowercase()
+                val extension = uri.path.orEmpty().substringAfterLast('.', "").lowercase()
+                val directMedia = extension in setOf(
+                    "mp4", "m4v", "mov", "webm", "mp3", "m4a", "aac",
+                    "ogg", "opus", "wav", "flac", "jpg", "jpeg", "png",
+                    "webp", "gif", "avif"
+                ) || pathAndQuery.contains("download=true")
+
+                if (directMedia) {
+                    val mime = when (extension) {
+                        "mp4", "m4v" -> "video/mp4"
+                        "mov" -> "video/quicktime"
+                        "webm" -> "video/webm"
+                        "mp3" -> "audio/mpeg"
+                        "m4a" -> "audio/mp4"
+                        "aac" -> "audio/aac"
+                        "ogg", "opus" -> "audio/ogg"
+                        "jpg", "jpeg" -> "image/jpeg"
+                        "png" -> "image/png"
+                        "webp" -> "image/webp"
+                        "gif" -> "image/gif"
+                        "avif" -> "image/avif"
+                        else -> "application/octet-stream"
+                    }
+                    enqueueWebDownload(
+                        uri.toString(),
+                        webView.settings.userAgentString,
+                        null,
+                        mime
+                    )
+                    return true
+                }
+
+                // Keep HTTPS page navigation in the same in-app WebView. Non-HTTPS
+                // navigation is blocked; media downloads are intercepted above.
+                return false
             }
         }
 
@@ -208,8 +241,8 @@ class HelloTikWebActivity : ComponentActivity() {
             return
         }
 
-        val referer = webView.url?.takeIf { it.startsWith("https://www.hellotik.app") }
-            ?: pageUrl
+        // The documented HelloTik download flow sends the site's root URL as Referer.
+        val referer = "https://www.hellotik.app/"
         runCatching {
             downloads.enqueueWebResult(
                 url = rawUrl,
