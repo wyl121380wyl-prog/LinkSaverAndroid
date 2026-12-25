@@ -46,6 +46,8 @@ class GuestWebResolverActivity : ComponentActivity() {
     private var currentPlatform: Platform? = null
     private var settled = false
     private var scanCount = 0
+    private var stableScans = 0
+    private var previousCandidateCount = 0
     private var jsonResponses = 0
     private var detailResponses = 0
     private var domVideoCount = 0
@@ -58,8 +60,20 @@ class GuestWebResolverActivity : ComponentActivity() {
             if (settled) return
             scanCount++
             takePageSnapshot()
-            if (scanCount < 11) handler.postDelayed(this, 1300)
-            else finishWithResults("已完成公开页面检查")
+
+            // Return automatically once the public media candidate list has remained
+            // unchanged for two consecutive scans. This avoids making the user tap
+            // the page's manual stop button just to see the results.
+            val currentCount = candidates.size
+            if (currentCount > 0 && currentCount == previousCandidateCount) stableScans++
+            else stableScans = 0
+            previousCandidateCount = currentCount
+
+            when {
+                stableScans >= 2 -> finishWithResults("已自动完成公开页面检查")
+                scanCount < 11 -> handler.postDelayed(this, 1300)
+                else -> finishWithResults("已完成公开页面检查")
+            }
         }
     }
 
@@ -120,13 +134,13 @@ class GuestWebResolverActivity : ComponentActivity() {
         }
         webView = WebView(this)
         val note = TextView(this).apply {
-            text = "仅读取公开页面正常返回的数据。若平台要求登录、验证或限制访问，解析会停止，不会尝试绕过。"
+            text = "正在自动检查公开页面并整理媒体资源，无需点击视频或手动结束；结果就绪后会自动返回。若平台要求登录、验证或限制访问，解析会停止，不会尝试绕过。"
             textSize = 11f
             setTextColor(Color.rgb(105, 119, 114))
             setPadding(0, 8, 0, 8)
         }
         val stop = TextView(this).apply {
-            text = "结束当前检查"
+            text = "立即结束并查看结果"
             textSize = 14f
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
