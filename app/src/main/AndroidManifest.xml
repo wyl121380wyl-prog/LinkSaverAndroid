@@ -17,7 +17,7 @@
 
         <activity
             android:name=".MainActivity"
-            anddroid:exported="true"
+            android:exported="true"
             android:launchMode="singleTop">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

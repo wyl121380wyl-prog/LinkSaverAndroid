@@ -1,0 +1,395 @@
+package com.linksaver.app.parser
+
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.content.Intent
+import android.graphics.Color
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.Gravity
+import android.view.ViewGroup
+import android.webkit.CookieManager
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebStorage
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.TextView
+import androidx.activity.ComponentActivity
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import com.linksaver.app.domain.CandidateExtractor
+import com.linksaver.app.domain.MediaCandidate
+import com.linksaver.app.domain.Platform
+import com.linksaver.app.domain.Platform
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.URI
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * Best-effort anonymous public-page resolver for the supported platforms.
+ * It observes only page data and media URLs exposed during normal page loading.
+ * It does not sign private API requests, import account cookies, bypass verification,
+ * evade access controls, rewrite watermark URLs, or remove creator attribution.
+ */
+class GuestWebResolverActivity : ComponentActivity() {
+    private lateinit var webView: WebView
+    private lateinit var statusText: TextView
+    private lateinit var progress: ProgressBar
+    private val handler = Handler(Looper.getMainLooper())
+    private val candidates = ConcurrentHashMap<String, MediaCandidate>()
+    private val errors = mutableListOf<String>()
+    private var finalPageUrl: String? = null
+    private var currentPlatform: Platform? = null
+    private var settled = false
+    private var scanCount = 0
+    private var jsonResponses = 0
+    private var detailResponses = 0
+    private var domVideoCount = 0
+    private var domImageCount = 0
+    private var runtimeRootsFound = 0
+
+    private val timeoutRunnable = Runnable { finishWithResults("公开页面检查结束") }
+    private val snapshotRunnable = object : Runnable {
+        override fun run() {
+            if (settled) return
+            scanCount++
+            takePageSnapshot()
+            if (scanCount < 11) handler.postDelayed(this, 1300)
+            else finishWithResults("已完成公开页面检查")
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val shareText = intent.getStringExtra(EXTRA_SHARE_TEXT).orEmpty()
+        val analysis = com.linksaver.app.domain.LinkAnalyzer.analyze(shareText)
+        val startUrl = analysis.url
+        currentPlatform = analysis.platform
+        if (startUrl.isNullOrBlank() || currentPlatform == null) {
+            setResult(Activity.RESULT_CANCELED, Intent().putExtra(EXTRA_ERROR, "没有识别到受支持平台的 HTTPS 链接"))
+            finish()
+            return
+        }
+
+        createUi()
+        configureWebView()
+        statusText.text = "正在准备${currentPlatform?.label}访客页面…"
+
+        // Clear this app's WebView state before a fresh anonymous page visit.
+        val cookieManager = CookieManager.getInstance()
+        cookieManager.setAcceptCookie(true)
+        cookieManager.removeAllCookies {
+            cookieManager.flush()
+            WebStorage.getInstance().deleteAllData()
+            runOnUiThread {
+                if (!settled) {
+                    statusText.text = "正在以未登录访客身份打开公开作品页面…"
+                    webView.loadUrl(startUrl, mapOf("Accept-Language" to "zh-CN,zh;q=0.9,en;q=0.8"))
+                }
+            }
+        }
+        handler.postDelayed(snapshotRunnable, 2600)
+        handler.postDelayed(timeoutRunnable, 18000)
+    }
+
+    private fun createUi() {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.rgb(246, 248, 247))
+            setPadding(22, 20, 22, 12)
+        }
+        val title = TextView(this).apply {
+            text = "LinkSaver · ${currentPlatform?.label ?: "平台"}公开页面解析"
+            textSize = 18f
+            setTextColor(Color.rgb(26, 52, 46))
+            setPadding(0, 0, 0, 8)
+        }
+        statusText = TextView(this).apply {
+            text = "准备浏览器…"
+            textSize = 13f
+            setTextColor(Color.rgb(87, 106, 100))
+            setPadding(0, 0, 0, 8)
+        }
+        progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            isIndeterminate = true
+            max = 100
+        }
+        webView = WebView(this)
+        val note = TextView(this).apply {
+            text = "仅读取公开页面正常返回的数据。若平台要求登录、验证或限制访问，解析会停止，不会尝试绕过。"
+            textSize = 11f
+            setTextColor(Color.rgb(105, 119, 114))
+            setPadding(0, 8, 0, 8)
+        }
+        val stop = TextView(this).apply {
+            text = "结束当前检查"
+            textSize = 14f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            setBackgroundColor(Color.rgb(22, 143, 111))
+            setPadding(12, 14, 12, 14)
+            setOnClickListener { finishWithResults("用户结束页面检查") }
+        }
+        root.addView(title)
+        root.addView(statusText)
+        root.addView(progress, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 5))
+        root.addView(webView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        root.addView(note)
+        root.addView(stop, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        setContentView(root)
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun configureWebView() {
+        webView.settings.javaScriptEnabled = true
+        webView.settings.domStorageEnabled = true
+        webView.settings.loadsImagesAutomatically = true
+        webView.settings.mediaPlaybackRequiresUserGesture = true
+        webView.settings.javaScriptCanOpenWindowsAutomatically = false
+        webView.settings.allowFileAccess = false
+        webView.settings.allowContentAccess = false
+        webView.settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
+        webView.webChromeClient = WebChromeClient()
+        webView.clearCache(true)
+        webView.clearHistory()
+
+        CookieManager.getInstance().setAcceptCookie(true)
+        CookieManager.getInstance().setAcceptThirdPartyCookies(webView, false)
+
+        val originRules = buildOriginRules()
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            WebViewCompat.addWebMessageListener(webView, "LinkSaverBridge", originRules) { _, message, sourceOrigin, _, _ ->
+                val host = runCatching { URI(sourceOrigin.toString()).host }.getOrNull().orEmpty()
+                if (isSupportedPlatformHost(host)) handlePageMessage(message.data)
+            }
+        } else {
+            errors += "当前 Android System WebView 不支持安全的 WebMessageListener；将使用页面快照后备。"
+        }
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            WebViewCompat.addDocumentStartJavaScript(webView, captureScript(), originRules)
+        }
+
+        webView.webViewClient = object : WebViewClient() {
+            override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
+                finalPageUrl = url
+                statusText.text = "正在加载${currentPlatform?.label}页面：${safeHost(url)}"
+            }
+
+            override fun onPageFinished(view: WebView, url: String) {
+                finalPageUrl = url
+                statusText.text = "页面已打开，正在检查公开媒体数据…"
+                // Install a late hook too, for WebView providers without document-start injection.
+                view.evaluateJavascript(captureScript(), null)
+                takePageSnapshot()
+            }
+
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                val uri = runCatching { URI(request.url.toString()) }.getOrNull() ?: return true
+                val host = uri.host.orEmpty()
+                // Only allow top-level navigation among supported platform hosts.
+                return !uri.scheme.equals("https", true) || !isSupportedPlatformHost(host)
+            }
+
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): android.webkit.WebResourceResponse? {
+                val url = request.url.toString()
+                CandidateExtractor.fromResourceUrl(url, finalPageUrl)?.let(::addCandidate)
+                return super.shouldInterceptRequest(view, request)
+            }
+
+            override fun onReceivedError(view: WebView, request: WebResourceRequest, error: android.webkit.WebResourceError) {
+                if (request.isForMainFrame) {
+                    errors += "页面加载失败：${error.description}"
+                    statusText.text = "页面加载失败：${error.description}"
+                }
+            }
+
+            override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, errorResponse: android.webkit.WebResourceResponse) {
+                if (request.isForMainFrame) {
+                    errors += "页面 HTTP 状态：${errorResponse.statusCode}"
+                }
+            }
+        }
+    }
+
+    private fun buildOriginRules(): Set<String> = buildSet {
+        Platform.entries.flatMap { it.domains }.distinct().forEach { domain ->
+            add("https://$domain")
+            add("https://*.$domain")
+        }
+    }
+
+    private fun isSupportedPlatformHost(host: String): Boolean =
+        Platform.entries.any { it.matches(host) }
+
+    private fun captureScript(): String = """
+        (function(){
+          if (window.__linkSaverHooked) return; window.__linkSaverHooked = true;
+          function send(o){ try { if(window.LinkSaverBridge) window.LinkSaverBridge.postMessage(JSON.stringify(o)); } catch(e){} }
+          function interesting(u){
+            const s=String(u||'');
+            return /aweme|detail|note|slides|item|feed|playurl|video.?info|media.?info|photo|picture|graphql|status|mblog|post|web-interface\/view|api\//i.test(s)
+              && !/\.(mp4|m4v|mov|webm|m3u8|m4s|ts|jpg|jpeg|png|webp|gif)(\?|$)/i.test(s);
+          }
+          function sendResponse(url, body, status, contentType){
+            if(!interesting(url) || !body || body.length > 4000000) return;
+            if(contentType && !/(json|text|javascript)/i.test(contentType)) return;
+            send({kind:'jsonResponse',url:String(url),body:body,status:status||0,contentType:contentType||''});
+          }
+          const originalFetch=window.fetch;
+          if(originalFetch) window.fetch=function(){
+            const args=arguments; const req=args[0]; const url=(req && req.url) || req || '';
+            return originalFetch.apply(this,args).then(function(resp){
+              try { const copy=resp.clone(); const ct=copy.headers.get('content-type')||'';
+                if(interesting(url) && (!ct || /(json|text|javascript)/i.test(ct))) copy.text().then(function(body){sendResponse(url,body,resp.status,ct)}).catch(function(){});
+              } catch(e){} return resp;
+            });
+          };
+          const originalOpen=XMLHttpRequest.prototype.open;
+          XMLHttpRequest.prototype.open=function(method,url){this.__lsUrl=String(url||'');return originalOpen.apply(this,arguments)};
+          const originalSend=XMLHttpRequest.prototype.send;
+          XMLHttpRequest.prototype.send=function(){
+            if(interesting(this.__lsUrl)) this.addEventListener('load',function(){
+              try { const ct=this.getResponseHeader('content-type')||''; let body='';
+                if(this.responseType==='json') body=JSON.stringify(this.response);
+                else if(this.responseType==='' || this.responseType==='text') body=this.responseText||'';
+                sendResponse(this.__lsUrl,body,this.status,ct);
+              } catch(e){}
+            });
+            return originalSend.apply(this,arguments);
+          };
+          window.__linkSaverSnapshot=function(){
+            const roots={};
+            ['SSR_RENDER_DATA','__SSR_RENDER_DATA__','__UNIVERSAL_DATA_FOR_REHYDRATION__','RENDER_DATA','_ROUTER_DATA','_SSR_DATA','__NEXT_DATA__','__INITIAL_STATE__','__INITIAL_SSR_STATE__','__NUXT__'].forEach(function(k){
+              try { if(window[k]) { const raw=JSON.stringify(window[k]); if(raw && raw.length<1400000) roots[k]=JSON.parse(raw); } } catch(e){}
+            });
+            const videos=Array.from(document.querySelectorAll('video')).map(v=>({src:v.currentSrc||v.src||'',poster:v.poster||'',width:v.videoWidth||0,height:v.videoHeight||0}));
+            const images=Array.from(document.querySelectorAll('img')).map(i=>i.currentSrc||i.src||i.getAttribute('data-src')||'').filter(Boolean).slice(0,120);
+            const metaVideoUrls=Array.from(document.querySelectorAll('meta[property="og:video"],meta[property="og:video:url"],meta[name="twitter:player:stream"]')).map(m=>m.content).filter(Boolean);
+            const metaImageUrls=Array.from(document.querySelectorAll('meta[property="og:image"],meta[name="twitter:image"]')).map(m=>m.content).filter(Boolean);
+            const jsonLd=Array.from(document.querySelectorAll('script[type="application/ld+json"]')).map(s=>{try{return JSON.parse(s.textContent)}catch(e){return null}}).filter(Boolean).slice(0,20);
+            const resources=performance.getEntriesByType('resource').map(e=>e.name).filter(u=>/\.(mp4|m4v|mov|webm|jpe?g|png|webp|gif)(\?|$)/i.test(u)).slice(-160);
+            send({kind:'snapshot',url:location.href,title:document.title,roots:roots,videos:videos,images:images,metaVideoUrls:metaVideoUrls,metaImageUrls:metaImageUrls,jsonLd:jsonLd,resources:resources});
+          };
+          try { window.__linkSaverSnapshot(); } catch(e){}
+          document.addEventListener('DOMContentLoaded',function(){try{window.__linkSaverSnapshot()}catch(e){}});
+          setTimeout(function(){try{window.__linkSaverSnapshot()}catch(e){}},1600);
+        })();
+    """.trimIndent()
+
+    private fun takePageSnapshot() {
+        if (!::webView.isInitialized || settled) return
+        val fallback = """
+            (function(){
+              const roots={}; ['SSR_RENDER_DATA','__SSR_RENDER_DATA__','__UNIVERSAL_DATA_FOR_REHYDRATION__','RENDER_DATA','_ROUTER_DATA','_SSR_DATA','__NEXT_DATA__','__INITIAL_STATE__','__INITIAL_SSR_STATE__','__NUXT__'].forEach(k=>{try{if(window[k]){const r=JSON.stringify(window[k]);if(r&&r.length<1400000)roots[k]=JSON.parse(r)}}catch(e){}});
+              const videos=Array.from(document.querySelectorAll('video')).map(v=>({src:v.currentSrc||v.src||'',poster:v.poster||'',width:v.videoWidth||0,height:v.videoHeight||0}));
+              const images=Array.from(document.querySelectorAll('img')).map(i=>i.currentSrc||i.src||i.getAttribute('data-src')||'').filter(Boolean).slice(0,120);
+              const metaVideoUrls=Array.from(document.querySelectorAll('meta[property="og:video"],meta[property="og:video:url"],meta[name="twitter:player:stream"]')).map(m=>m.content).filter(Boolean);
+              const metaImageUrls=Array.from(document.querySelectorAll('meta[property="og:image"],meta[name="twitter:image"]')).map(m=>m.content).filter(Boolean);
+              const jsonLd=Array.from(document.querySelectorAll('script[type="application/ld+json"]')).map(s=>{try{return JSON.parse(s.textContent)}catch(e){return null}}).filter(Boolean).slice(0,20);
+              const resources=performance.getEntriesByType('resource').map(e=>e.name).filter(u=>/\.(mp4|m4v|mov|webm|jpe?g|png|webp|gif)(\?|$)/i.test(u)).slice(-160);
+              return JSON.stringify({kind:'snapshot',url:location.href,title:document.title,roots:roots,videos:videos,images:images,metaVideoUrls:metaVideoUrls,metaImageUrls:metaImageUrls,jsonLd:jsonLd,resources:resources});
+            })();
+        """.trimIndent()
+        webView.evaluateJavascript(fallback) { encoded ->
+            runCatching {
+                val decoded = org.json.JSONTokener(encoded).nextValue() as? String
+                if (!decoded.isNullOrBlank()) handlePageMessage(decoded)
+            }
+        }
+    }
+
+    private fun handlePageMessage(raw: String) {
+        if (settled || raw.length > 6_000_000) return
+        runCatching {
+            val msg = JSONObject(raw)
+            when (msg.optString("kind")) {
+                "jsonResponse" -> {
+                    jsonResponses++
+                    if (msg.optString("url").contains(Regex("aweme|detail|playurl|video|feed|note", RegexOption.IGNORE_CASE))) detailResponses++
+                    CandidateExtractor.fromPayload(msg.optString("body"), finalPageUrl).forEach(::addCandidate)
+                    statusText.text = "已检查${currentPlatform?.label}公开数据，整理媒体候选中…"
+                }
+                "snapshot" -> {
+                    val videos = msg.optJSONArray("videos") ?: JSONArray()
+                    val images = msg.optJSONArray("images") ?: JSONArray()
+                    domVideoCount = maxOf(domVideoCount, videos.length())
+                    domImageCount = maxOf(domImageCount, images.length())
+                    val roots = msg.optJSONObject("roots") ?: JSONObject()
+                    runtimeRootsFound = maxOf(runtimeRootsFound, roots.length())
+                    val payload = JSONObject().apply {
+                        put("roots", roots)
+                        put("videos", videos)
+                        put("images", images)
+                        put("metaVideoUrls", msg.optJSONArray("metaVideoUrls") ?: JSONArray())
+                        put("metaImageUrls", msg.optJSONArray("metaImageUrls") ?: JSONArray())
+                        put("jsonLd", msg.optJSONArray("jsonLd") ?: JSONArray())
+                        put("resources", msg.optJSONArray("resources") ?: JSONArray())
+                    }
+                    CandidateExtractor.fromPayload(payload.toString(), msg.optString("url").takeIf { it.isNotBlank() }).forEach(::addCandidate)
+                    val page = msg.optString("url")
+                    if (page.isNotBlank()) finalPageUrl = page
+                    statusText.text = "页面检查中：发现 ${candidates.size} 个媒体候选…"
+                }
+            }
+        }.onFailure { errors += "页面数据解析失败：${it.message}" }
+    }
+
+    private fun addCandidate(candidate: MediaCandidate) {
+        if (candidate.url.startsWith("https://") && candidate.url.length < 8192) {
+            candidates.putIfAbsent(candidate.kind.name + "|" + candidate.url, candidate.copy(referer = candidate.referer ?: finalPageUrl))
+        }
+    }
+
+    private fun finishWithResults(message: String) {
+        if (settled) return
+        settled = true
+        handler.removeCallbacks(timeoutRunnable)
+        handler.removeCallbacks(snapshotRunnable)
+        val ordered = com.linksaver.app.domain.CandidateRanking.rank(candidates.values.toList())
+        val output = JSONArray().apply { ordered.forEach { put(it.toJson()) } }
+        val diagnostics = JSONObject().apply {
+            put("platform", currentPlatform?.name ?: "UNKNOWN")
+            put("finalPageUrl", finalPageUrl ?: JSONObject.NULL)
+            put("jsonResponses", jsonResponses)
+            put("detailResponses", detailResponses)
+            put("runtimeRootsFound", runtimeRootsFound)
+            put("domVideos", domVideoCount)
+            put("domImages", domImageCount)
+            put("mediaCandidates", ordered.size)
+            put("errors", JSONArray(errors.take(20)))
+        }
+        val data = Intent().apply {
+            putExtra(EXTRA_CANDIDATES_JSON, output.toString())
+            putExtra(EXTRA_PAGE_URL, finalPageUrl)
+            putExtra(EXTRA_MESSAGE, if (ordered.isEmpty()) "$message：没有从${currentPlatform?.label}公开页面发现可下载媒体资源。" else "$message：发现 ${ordered.size} 个媒体候选。")
+            putExtra(EXTRA_ERRORS, errors.take(12).joinToString("\n"))
+            putExtra(EXTRA_DIAGNOSTICS, diagnostics.toString())
+        }
+        setResult(if (ordered.isNotEmpty()) Activity.RESULT_OK else Activity.RESULT_CANCELED, data)
+        runCatching { webView.stopLoading(); webView.loadUrl("about:blank"); webView.destroy() }
+        finish()
+    }
+
+    override fun onDestroy() {
+        handler.removeCallbacksAndMessages(null)
+        if (::webView.isInitialized && !settled) runCatching { webView.stopLoading(); webView.destroy() }
+        super.onDestroy()
+    }
+
+    private fun safeHost(value: String): String = runCatching { URI(value).host.orEmpty() }.getOrDefault("")
+
+    companion object {
+        const val EXTRA_SHARE_TEXT = "share_text"
+        const val EXTRA_CANDIDATES_JSON = "candidates_json"
+        const val EXTRA_PAGE_URL = "page_url"
+        const val EXTRA_MESSAGE = "message"
+        const val EXTRA_ERRORS = "errors"
+        const val EXTRA_DIAGNOSTICS = "diagnostics"
+        const val EXTRA_ERROR = "error"
+    }
+}
