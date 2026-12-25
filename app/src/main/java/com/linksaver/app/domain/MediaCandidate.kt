@@ -30,7 +30,7 @@ data class MediaCandidate(
     val fileExtension: String get() {
         val ext = runCatching { URI(url).path.substringAfterLast('.', "").lowercase(Locale.ROOT) }.getOrDefault("")
         return when (ext) {
-            "jpeg", "jpg", "png", "webp", "gif", "avif", "bmp", "mp4", "m4v", "mov", "webm" -> ".$ext"
+            "jpeg", "jpg", "png", "webp", "gif", "avif", "bmp", "mp4", "m4v", "mov", "webm", "mp3", "m4a", "aac", "ogg", "opus", "wav", "flac" -> ".$ext"
             else -> kind.extension
         }
     }
@@ -43,6 +43,12 @@ data class MediaCandidate(
         ".mp4", ".m4v" -> "video/mp4"
         ".mov" -> "video/quicktime"
         ".webm" -> "video/webm"
+        ".mp3" -> "audio/mpeg"
+        ".m4a" -> "audio/mp4"
+        ".aac" -> "audio/aac"
+        ".ogg", ".opus" -> "audio/ogg"
+        ".wav" -> "audio/wav"
+        ".flac" -> "audio/flac"
         else -> kind.mime
     }
     val detailLabel: String get() = buildList {
