@@ -121,19 +121,19 @@ class DownloadRepository(private val context: Context) {
 
     private fun filenameFromContentDisposition(value: String?): String? {
         if (value.isNullOrBlank()) return null
-        val encoded = Regex("filename\\\\*\\\\s*=\\\\s*UTF-8''([^;]+)", RegexOption.IGNORE_CASE)
+        val encoded = Regex("""filename\*\s*=\s*UTF-8''([^;]+)""", RegexOption.IGNORE_CASE)
             .find(value)?.groupValues?.getOrNull(1)
-        val plain = Regex("filename\\\\s*=\\\\s*\\\"?([^\\\";]+)", RegexOption.IGNORE_CASE)
+        val plain = Regex("""filename\s*=\s*"?([^";]+)""", RegexOption.IGNORE_CASE)
             .find(value)?.groupValues?.getOrNull(1)
         val raw = encoded ?: plain ?: return null
         return runCatching { Uri.decode(raw.trim().trim('"')) }.getOrDefault(raw.trim().trim('"'))
     }
 
     private fun safeSuggestedFileName(value: String): String {
-        val leaf = value.substringAfterLast('/').substringAfterLast('\\\\')
+        val leaf = value.substringAfterLast('/').substringAfterLast('\\')
         return leaf
-            .replace(Regex("[\\\\p{Cntrl}/\\\\\\\\:*?\\\"<>|]"), "_")
-            .trim()
+            .filter { it.isLetterOrDigit() || it in "._- " }
+            .replace(' ', '_')
             .take(120)
     }
 
