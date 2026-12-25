@@ -70,6 +70,35 @@ class DouyinMediaExtractorTest {
     }
 
     @Test
+    fun acceptsSsrArrayStylePlayAddr() {
+        val payload = """
+            {
+              "SSR_RENDER_DATA": {
+                "app": {
+                  "videoDetail": {
+                    "video": {
+                      "bitRateList": [
+                        {
+                          "bitRate": 3000000,
+                          "playAddr": [
+                            {"url": "https://cdn.example.org/ssr-array.mp4"}
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+        """.trimIndent()
+
+        val candidates = DouyinMediaExtractor.fromPayload(payload)
+
+        assertEquals(1, candidates.size)
+        assertEquals("https://cdn.example.org/ssr-array.mp4", candidates.single().url)
+    }
+
+    @Test
     fun neverClaimsNoWatermarkWithoutExplicitPlatformField() {
         val payload = """
             {
