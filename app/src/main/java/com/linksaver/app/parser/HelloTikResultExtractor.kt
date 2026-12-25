@@ -72,7 +72,7 @@ object HelloTikResultExtractor {
                     watermark = WatermarkStatus.UNKNOWN,
                     referer = referer
                 )
-                output.putIfAbsent("\${kind.name}|$raw", candidate)
+                output.putIfAbsent("${kind.name}|$raw", candidate)
             }
         }
     }
