@@ -1,18 +1,17 @@
 # LinkSaver Android 1.0 — Native Android Studio Project
 
-LinkSaver is a native Android app. The intended flow is: paste/share a complete platform share message, tap **识别并解析** once, let the app inspect the public page in the background, and automatically queue the best supported media candidate. No separate desktop service is required.
+LinkSaver is a native Android app. The intended flow is: paste/share a complete platform share message, tap **识别并解析** once, inspect the work information and available media versions, then choose the video quality, public audio track or image to download. No separate desktop service is required.
 
 ## What works in this source project
 
-- Android share-sheet integration (`ACTION_SEND` / `text/plain`) for receiving a full share message from another app.
-- Manual paste of full share text, including Chinese share copy where Chinese text is appended directly after a short URL.
+- Android share-sheet integration (`ACTION_SEND` / `text/plain`) and manual paste of full share text, including Chinese share copy where text is appended directly after a short URL.
 - Recognition of Douyin, Xiaohongshu, Bilibili, Weibo, and Kuaishou links.
-- Android share-sheet integration (`ACTION_SEND` / `text/plain`) and manual paste of full share text.
 - A background, transparent Android WebView session that observes normal public page data and fetch/XHR responses. It is not presented as a visible browser page.
-- A dedicated Douyin extractor for public `aweme_detail.video.bit_rate[].play_addr`, SSR `videoDetail.video.bitRateList[].playApi`, and the base `video.play_addr` fallback. It prefers the highest ranked progressive playback candidate and does not treat `download_addr` as the default source.
-- Automatic download queueing after a candidate is selected; there is no separate candidate-download button in the normal paste-and-parse flow. For a Douyin `/video/` URL, the app only accepts a video candidate and will not download a poster image as a substitute.
-- Candidates explicitly marked as watermarked by the platform are excluded from automatic queueing. Unknown watermark state is not treated as proof of an unwatermarked file.
-- Direct HTTPS MP4/image downloads through Android `DownloadManager`, saved under `Movies/LinkSaver` or `Pictures/LinkSaver`.
+- A dedicated Douyin extractor for public `aweme_detail.video.bit_rate[].play_addr`, SSR `videoDetail.video.bitRateList[].playApi`, and the base `video.play_addr` fallback. It retains the actual playback variants and ranks them by quality/bitrate; it does not treat `download_addr` as an assumed watermark-free source.
+- A result panel that displays available work metadata (title, author, duration and cover when returned) and separates video quality options, public audio tracks and images.
+- A lower-bitrate “省流 / 小体积” choice when the platform returns multiple progressive variants. This is selection of a real lower-quality source, not re-encoding or compression.
+- Audio candidates are limited to a separately exposed public music/audio URL. The app does not yet demux the complete mixed audio track from an arbitrary downloaded video.
+- Direct HTTPS MP4/audio/image downloads through Android `DownloadManager`, saved under `Movies/LinkSaver`, `Music/LinkSaver` or `Pictures/LinkSaver`.
 - Download history, progress, status, and open-file action.
 
 ## Important limitations (read before testing)
@@ -21,7 +20,7 @@ LinkSaver is a native Android app. The intended flow is: paste/share a complete 
 - Douyin now has a dedicated public playback-field extractor, but the acquisition still depends on the page naturally returning the relevant response to the background WebView. If the site returns an access/verification page or an empty detail response, there may be no media to extract.
 - Xiaohongshu, Bilibili, Weibo, and Kuaishou still use the generic public-page fallback in this build. They are not yet separate, fully verified platform handlers; their actual success rate must be tested by platform on real devices.
 - The background WebView is hidden from the user, not eliminated internally. It is needed because some Douyin page data is available only in the browser session's own network responses.
-- Direct MP4 and image files are supported. HLS/DASH segmented stream remuxing, album ZIP export, and platform-specific retry strategies are not implemented in this first native project.
+- Progressive direct media files are supported. HLS/DASH segmented stream remuxing, album ZIP export, transcoding/compression profiles, and platform-specific retry strategies are not implemented in this first native project.
 - Watermark status is `UNKNOWN` unless the platform response explicitly provides a supported watermark boolean. `has_watermark=false` is only a platform metadata claim, **not a frame-by-frame visual guarantee**. If only a watermarked playback source is exposed, this build cannot manufacture an unwatermarked original. It does not erase, crop, cover, or rewrite a creator's visible watermark, and does not rewrite `/playwm/` URLs.
 - Public availability is not automatically permission to redistribute. Download content only when platform terms and creator permissions allow it. For an unwatermarked original of another creator's work, use the original file provided by the creator or obtain permission and the original asset.
 - The app does not ask for platform passwords, import account cookies, sign private APIs, bypass CAPTCHA/anti-bot challenges, DRM, paid access, or other platform access controls.
@@ -65,14 +64,14 @@ AGP 8.12 is compatible with API 36 and requires JDK 17 / Gradle 8.13. AndroidX W
 
 1. Copy the full share text in Douyin or another supported platform, or use its Share menu and select LinkSaver.
 2. Paste the complete share text in LinkSaver.
-3. Tap **识别并解析** once. The app resolves the link and inspects public page data in the background; no visible guest-browser screen should appear.
-4. When a supported media URL is found, LinkSaver automatically chooses a candidate and adds it to the download queue.
-5. Open the **下载** or **媒体库** tab to view progress and completed files.
+3. Tap **识别并解析** once. The app inspects public page data in the background; no visible guest-browser screen should appear.
+4. Review the result card. For Douyin, available video variants are grouped by quality; a lower-bitrate variant may be labelled “省流 / 小体积”. Publicly exposed music tracks and images appear in separate sections.
+5. Tap the download button for the version you want. The task then appears in **下载**, and the finished file appears under **媒体库**.
 
 A candidate with watermark state `UNKNOWN` may still contain a visible watermark. The app does not promise a watermark-free result unless the platform itself provides trustworthy metadata; metadata alone is not a visual proof.
 
 ## Current validation status
 
 - Android Gradle unit tests and APK assembly run in GitHub Actions.
-- Unit tests cover URL/share-text handling, candidate ranking, and the dedicated Douyin parser's playback-address extraction, bitrate ranking, watermark metadata, and segmented-stream rejection.
+- Unit tests cover URL/share-text handling, candidate ranking, and the dedicated Douyin parser's playback-address extraction, bitrate ranking, work metadata, public audio-track handling, watermark metadata, and segmented-stream rejection.
 - Android WebView capture and DownloadManager behavior still require real-device validation. A successful build does not prove that every current platform page returns media data or that a selected file is visually watermark-free.
