@@ -42,6 +42,7 @@ class HelloTikWebActivity : ComponentActivity() {
     private lateinit var progress: ProgressBar
     private lateinit var downloads: DownloadRepository
     private lateinit var resultsPanel: LinearLayout
+    private lateinit var resultsScroll: ScrollView
     @Volatile private var currentPageUrl: String = ""
     private var pageUrl: String = "https://www.hellotik.app/zh/douyin"
     private var shareUrl: String = ""
@@ -124,7 +125,7 @@ class HelloTikWebActivity : ComponentActivity() {
             setPadding(dp(12), dp(8), dp(12), dp(8))
             setBackgroundColor(Color.rgb(245, 248, 247))
         }
-        val resultsScroll = ScrollView(this).apply {
+        resultsScroll = ScrollView(this).apply {
             visibility = ViewGroup.GONE
             isFillViewport = true
             addView(resultsPanel)
@@ -302,7 +303,7 @@ class HelloTikWebActivity : ComponentActivity() {
         fun onParseResponse(url: String, body: String, httpStatus: Int) {
             val parseHost = runCatching { URI(url).host.orEmpty().lowercase() }.getOrDefault("")
             val parsePath = runCatching { URI(url).path.orEmpty() }.getOrDefault("")
-            if (!(parseHost == "www.hellotik.app" || parseHost == "hellotik.app") || parsePath != "/api/parse") return
+            if (!(parseHost == "www.hellotik.app" || parseHost == "hellotik.app") || parsePath.trimEnd('/') != "/api/parse") return
             if (!currentPageUrl.contains("hellotik.app", ignoreCase = true)) return
             if (body.length > 5_000_000 || httpStatus !in 200..299) {
                 runOnUiThread { status.text = "HelloTik 解析请求返回 HTTP $httpStatus，未提取下载选项。" }
@@ -323,6 +324,7 @@ class HelloTikWebActivity : ComponentActivity() {
     private fun showNativeDownloadOptions(items: List<MediaCandidate>) {
         resultsPanel.removeAllViews()
         resultsPanel.visibility = ViewGroup.VISIBLE
+        resultsScroll.visibility = ViewGroup.VISIBLE
 
         val heading = TextView(this).apply {
             text = "LinkSaver 下载选项（来自 HelloTik 解析响应）"
