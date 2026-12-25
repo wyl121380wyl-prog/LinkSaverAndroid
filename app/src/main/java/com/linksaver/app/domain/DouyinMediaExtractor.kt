@@ -31,6 +31,7 @@ object DouyinMediaExtractor {
             // API response: video.bit_rate[] -> play_addr.url_list.
             val bitRates = video.optJSONArray("bit_rate")
                 ?: video.optJSONArray("bitRate")
+                ?: video.optJSONArray("bitRateList")
             if (bitRates != null) {
                 for (i in 0 until bitRates.length()) {
                     val rate = bitRates.optJSONObject(i) ?: continue
