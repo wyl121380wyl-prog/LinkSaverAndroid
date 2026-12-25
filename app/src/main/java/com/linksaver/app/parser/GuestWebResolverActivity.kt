@@ -55,6 +55,10 @@ class GuestWebResolverActivity : ComponentActivity() {
     private var domVideoCount = 0
     private var domImageCount = 0
     private var runtimeRootsFound = 0
+    private var workTitle: String? = null
+    private var workAuthor: String? = null
+    private var workCoverUrl: String? = null
+    private var workDurationMs: Long? = null
 
     private val timeoutRunnable = Runnable { finishWithResults("公开页面检查结束") }
     private val snapshotRunnable = object : Runnable {
@@ -305,15 +309,12 @@ class GuestWebResolverActivity : ComponentActivity() {
                     if (responseUrl.contains(Regex("aweme|detail|playurl|video|feed|note", RegexOption.IGNORE_CASE))) detailResponses++
                     val body = msg.optString("body")
                     if (currentPlatform == Platform.DOUYIN) {
-                        // For Douyin, only parse structured playback fields. Generic recursive URL
-                        // scraping also sees posters, avatars and unrelated page imagery.
-                        val dedicated = com.linksaver.app.domain.DouyinMediaExtractor.fromPayload(body, finalPageUrl)
-                        if (dedicated.isNotEmpty()) {
-                            dedicated.forEach(::addCandidate)
-                            statusText.text = "已从抖音公开作品数据中提取播放资源，准备自动下载…"
-                            finishWithResults("已从抖音作品数据提取播放媒体源")
-                            return@runCatching
-                        } else if (responseUrl.contains(Regex("aweme|detail|playurl|video", RegexOption.IGNORE_CASE))) {
+                        // Use structured work data only: do not let posters, avatars or other
+                        // incidental images become video download options.
+                        DouyinMediaExtractor.metadataFromPayload(body)?.let(::updateWorkMetadata)
+                        val dedicated = DouyinMediaExtractor.fromPayload(body, finalPageUrl)
+                        dedicated.forEach(::addCandidate)
+                        if (dedicated.isEmpty() && responseUrl.contains(Regex("aweme|detail|playurl|video", RegexOption.IGNORE_CASE))) {
                             errors += "抖音公开响应中没有可用的渐进式播放地址"
                         }
                     } else {
@@ -340,8 +341,9 @@ class GuestWebResolverActivity : ComponentActivity() {
                     val page = msg.optString("url")
                     val pageReferer = page.takeIf { it.isNotBlank() } ?: finalPageUrl
                     if (currentPlatform == Platform.DOUYIN) {
+                        DouyinMediaExtractor.metadataFromPayload(payload.toString())?.let(::updateWorkMetadata)
                         // Keep the Douyin path strict: page posters and profile images must
-                        // never become automatic downloads for a video post.
+                        // never become automatic video download options.
                         DouyinMediaExtractor.fromPayload(payload.toString(), pageReferer).forEach(::addCandidate)
                     } else {
                         CandidateExtractor.fromPayload(payload.toString(), pageReferer).forEach(::addCandidate)
@@ -351,6 +353,15 @@ class GuestWebResolverActivity : ComponentActivity() {
                 }
             }
         }.onFailure { errors += "页面数据解析失败：${it.message}" }
+    }
+
+    private fun updateWorkMetadata(info: JSONObject) {
+        info.optString("title").takeIf { it.isNotBlank() && it != "null" }?.let { workTitle = it }
+        info.optString("author").takeIf { it.isNotBlank() && it != "null" }?.let { workAuthor = it }
+        info.optString("coverUrl").takeIf { it.startsWith("https://") }?.let { workCoverUrl = it }
+        if (info.has("durationMs") && !info.isNull("durationMs")) {
+            info.optLong("durationMs").takeIf { it > 0 }?.let { workDurationMs = it }
+        }
     }
 
     private fun addCandidate(candidate: MediaCandidate) {
@@ -389,6 +400,10 @@ class GuestWebResolverActivity : ComponentActivity() {
             putExtra(EXTRA_MESSAGE, if (ordered.isEmpty()) "$message：没有从${currentPlatform?.label}公开页面发现可下载媒体资源。" else "$message：发现 ${ordered.size} 个媒体候选。")
             putExtra(EXTRA_ERRORS, errors.take(12).joinToString("\n"))
             putExtra(EXTRA_DIAGNOSTICS, diagnostics.toString())
+            putExtra(EXTRA_TITLE, workTitle)
+            putExtra(EXTRA_AUTHOR, workAuthor)
+            putExtra(EXTRA_COVER_URL, workCoverUrl)
+            putExtra(EXTRA_DURATION_MS, workDurationMs ?: -1L)
         }
         setResult(if (ordered.isNotEmpty()) Activity.RESULT_OK else Activity.RESULT_CANCELED, data)
         runCatching { webView.stopLoading(); webView.loadUrl("about:blank"); webView.destroy() }
@@ -412,5 +427,9 @@ class GuestWebResolverActivity : ComponentActivity() {
         const val EXTRA_ERRORS = "errors"
         const val EXTRA_DIAGNOSTICS = "diagnostics"
         const val EXTRA_ERROR = "error"
+        const val EXTRA_TITLE = "work_title"
+        const val EXTRA_AUTHOR = "work_author"
+        const val EXTRA_COVER_URL = "work_cover_url"
+        const val EXTRA_DURATION_MS = "work_duration_ms"
     }
 }
