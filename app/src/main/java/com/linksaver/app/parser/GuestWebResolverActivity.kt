@@ -433,6 +433,19 @@ class GuestWebResolverActivity : ComponentActivity() {
                 put("probePassed", ordered.size)
                 put("probeFailed", failedProbes.size)
                 put("mediaCandidates", ordered.size)
+                put("watermarkClear", rawVideoCandidates.count { it.watermark == com.linksaver.app.domain.WatermarkStatus.PLATFORM_MARKED_CLEAR })
+                put("watermarkUnknown", rawVideoCandidates.count { it.watermark == com.linksaver.app.domain.WatermarkStatus.UNKNOWN })
+                put("watermarkMarked", rawVideoCandidates.count { it.watermark == com.linksaver.app.domain.WatermarkStatus.PLATFORM_MARKED_WATERMARKED })
+                put("candidateSummary", JSONArray().apply {
+                    rawVideoCandidates.forEach { candidate ->
+                        put(JSONObject().apply {
+                            put("source", candidate.sourceField)
+                            put("watermark", candidate.watermark.name)
+                            put("resolution", candidate.resolutionLabel)
+                            put("host", runCatching { URI(candidate.url).host }.getOrNull() ?: "unknown")
+                        })
+                    }
+                })
                 put("errors", JSONArray(errors.take(20)))
             }
             val finalMessage = when {
