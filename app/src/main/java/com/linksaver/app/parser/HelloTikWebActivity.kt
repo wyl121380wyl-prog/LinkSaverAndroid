@@ -257,6 +257,74 @@ class HelloTikWebActivity : ComponentActivity() {
                   }
                 } catch(e) {}
               }
+
+              // DOM fallback: after the user completes HelloTik's visible parse action,
+              // collect only actual media elements and explicit download links exposed
+              // by the rendered result page. This covers front-end changes where the
+              // response hook cannot recognize the request.
+              function scanRenderedResults() {
+                try {
+                  const result = { videos: [], pics: [], audio: [] };
+                  const seen = new Set();
+                  function add(bucket, value) {
+                    try {
+                      const u = new URL(String(value || ''), location.href);
+                      if (!/^https?:$/.test(u.protocol)) return;
+                      if (u.hostname === location.hostname) return;
+                      const url = u.toString();
+                      if (!seen.has(url)) { seen.add(url); result[bucket].push(url); }
+                    } catch(e) {}
+                  }
+                  document.querySelectorAll('video').forEach(el => {
+                    add('videos', el.currentSrc || el.src);
+                    el.querySelectorAll('source[src]').forEach(s => add('videos', s.src));
+                  });
+                  document.querySelectorAll('audio').forEach(el => {
+                    add('audio', el.currentSrc || el.src);
+                    el.querySelectorAll('source[src]').forEach(s => add('audio', s.src));
+                  });
+                  document.querySelectorAll('a[href]').forEach(a => {
+                    const href = a.href || '';
+                    const text = ((a.innerText || '') + ' ' + (a.getAttribute('aria-label') || '') + ' ' + (a.download || '')).toLowerCase();
+                    if (!/^https?:/.test(href)) return;
+                    if (/\\.(mp4|m4v|mov|webm)(?:$|[?#])/i.test(href) || /video|视频/.test(text)) add('videos', href);
+                    else if (/\\.(mp3|m4a|aac|ogg|opus|wav|flac)(?:$|[?#])/i.test(href) || /audio|music|音频/.test(text)) add('audio', href);
+                    else if (/\\.(jpg|jpeg|png|webp|gif|avif)(?:$|[?#])/i.test(href) && (a.hasAttribute('download') || /download|下载|保存/.test(text))) add('pics', href);
+                  });
+                  document.querySelectorAll('img[src]').forEach(img => {
+                    const w = img.naturalWidth || img.width || 0;
+                    const h = img.naturalHeight || img.height || 0;
+                    const alt = ((img.alt || '') + ' ' + (img.title || '')).toLowerCase();
+                    if (w >= 120 && h >= 120 && !/logo|avatar|icon|banner|广告/.test(alt)) add('pics', img.currentSrc || img.src);
+                  });
+                  const count = result.videos.length + result.pics.length + result.audio.length;
+                  if (!count) return;
+                  const serialized = JSON.stringify(result);
+                  if (serialized !== window.__linkSaverLastDomResult) {
+                    window.__linkSaverLastDomResult = serialized;
+                    if (window.LinkSaverBridge) window.LinkSaverBridge.onDomResults(serialized);
+                  }
+                } catch(e) {}
+              }
+              let domScanTimer = 0;
+              const scheduleDomScan = function() {
+                clearTimeout(domScanTimer);
+                domScanTimer = setTimeout(scanRenderedResults, 900);
+              };
+              if (document.documentElement && !window.__linkSaverDomObserver) {
+                window.__linkSaverDomObserver = new MutationObserver(scheduleDomScan);
+                window.__linkSaverDomObserver.observe(document.documentElement, {childList:true, subtree:true, attributes:true});
+              }
+              document.addEventListener('click', function(event) {
+                const target = event.target && event.target.closest ? event.target.closest('button,[role="button"],input[type="submit"]') : null;
+                if (target && /parse|解析/i.test((target.innerText || '') + ' ' + (target.value || ''))) {
+                  setTimeout(scanRenderedResults, 1200);
+                  setTimeout(scanRenderedResults, 3000);
+                  setTimeout(scanRenderedResults, 6000);
+                }
+              }, true);
+              setTimeout(scanRenderedResults, 1800);
+
               const oldFetch = window.fetch;
               if (oldFetch) {
                 window.fetch = function() {
@@ -299,6 +367,17 @@ class HelloTikWebActivity : ComponentActivity() {
     }
 
     inner class ParseBridge {
+        @JavascriptInterface
+        fun onDomResults(body: String) {
+            if (body.length > 5_000_000 || !currentPageUrl.contains("hellotik.app", ignoreCase = true)) return
+            val items = HelloTikResultExtractor.extract(body, "https://www.hellotik.app/")
+            if (items.isEmpty()) return
+            runOnUiThread {
+                showNativeDownloadOptions(items)
+                status.text = "已从 HelloTik 网页结果区提取：视频 ${items.count { it.kind == MediaKind.VIDEO }} 项，图片 ${items.count { it.kind == MediaKind.IMAGE }} 项，音频 ${items.count { it.kind == MediaKind.AUDIO }} 项。"
+            }
+        }
+
         @JavascriptInterface
         fun onParseResponse(url: String, body: String, httpStatus: Int) {
             val parseHost = runCatching { URI(url).host.orEmpty().lowercase() }.getOrDefault("")
