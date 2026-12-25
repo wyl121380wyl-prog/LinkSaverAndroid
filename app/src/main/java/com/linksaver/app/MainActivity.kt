@@ -520,14 +520,14 @@ private fun SettingsScreen() {
         Text("设置与说明", color = Ink, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
         Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
             Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("LinkSaver Android 1.0", fontWeight = FontWeight.Bold, color = Ink)
-                Text("平台分享链接会在 APP 内打开 HelloTik 官方解析页面。你在页面中手动点击解析并选择下载版本，下载文件由 Android 系统 DownloadManager 保存。分享链接会发送给 HelloTik 服务处理，请先阅读其隐私政策。", color = Muted, fontSize = 12.sp)
+                Text("LinkSaver Android 1.1.0 实验版", fontWeight = FontWeight.Bold, color = Ink)
+                Text("抖音解析已改为访问抖音自己的公开作品页，捕获页面正常请求返回的作品详情数据，再提取并探测视频候选地址；不再跳转 HelloTik。其他平台仍是实验性入口，尚未完成原生解析。", color = Muted, fontSize = 12.sp)
                 Divider()
                 Text("隐私", fontWeight = FontWeight.Bold, color = Ink)
-                Text("LinkSaver 不会要求输入平台账号密码，也不会读取或导入其他平台登录 Cookie。HelloTik 页面会按其自身隐私政策处理你提交的分享链接。", color = Muted, fontSize = 12.sp)
+                Text("抖音解析当前使用未登录公开页面会话，不导入其他 APP 的登录 Cookie；不会伪造签名、绕过验证码或访问受限作品。页面请求由抖音自己完成，媒体地址会先做 Range 响应检查。", color = Muted, fontSize = 12.sp)
                 Divider()
                 Text("平台支持", fontWeight = FontWeight.Bold, color = Ink)
-                Text("抖音、小红书、B站和快手会分别打开 HelloTik 对应页面；微博暂时使用通用入口。可用清晰度、图片和音频以 HelloTik 实际解析结果为准。", color = Muted, fontSize = 12.sp)
+                Text("当前实验重点是抖音单条公开视频：作品页数据捕获、bit_rate 多画质候选提取、真实媒体响应探测。小红书、B站、微博和快手暂未完成同等级原生解析。", color = Muted, fontSize = 12.sp)
                 Divider()
                 Text("水印与使用权", fontWeight = FontWeight.Bold, color = Ink)
                 Text("只选择平台正常公开提供且允许下载的资源。水印状态未知时如实显示；不擦除、裁切或覆盖其他创作者的署名。需要无水印原片时，请使用创作者提供或授权的原始文件。", color = Muted, fontSize = 12.sp)
