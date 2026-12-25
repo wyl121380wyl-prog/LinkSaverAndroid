@@ -24,7 +24,6 @@ import androidx.webkit.WebViewFeature
 import com.linksaver.app.domain.CandidateExtractor
 import com.linksaver.app.domain.MediaCandidate
 import com.linksaver.app.domain.Platform
-import com.linksaver.app.domain.Platform
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URI
@@ -165,7 +164,7 @@ class GuestWebResolverActivity : ComponentActivity() {
         if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
             WebViewCompat.addWebMessageListener(webView, "LinkSaverBridge", originRules) { _, message, sourceOrigin, _, _ ->
                 val host = runCatching { URI(sourceOrigin.toString()).host }.getOrNull().orEmpty()
-                if (isSupportedPlatformHost(host)) handlePageMessage(message.data)
+                if (isSupportedPlatformHost(host)) message.data?.let(::handlePageMessage)
             }
         } else {
             errors += "当前 Android System WebView 不支持安全的 WebMessageListener；将使用页面快照后备。"
