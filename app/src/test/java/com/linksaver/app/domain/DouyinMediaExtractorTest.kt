@@ -148,6 +148,47 @@ class DouyinMediaExtractorTest {
     }
 
     @Test
+    fun marksKnownWatermarkUrlMarkersButDoesNotAssumeCleanFromMissingMarker() {
+        val payload = """
+            {
+              "aweme_detail": {
+                "video": {
+                  "bit_rate": [
+                    {
+                      "bit_rate": 5000000,
+                      "play_addr": {"url_list": ["https://cdn.example.org/playwm/video.mp4"]}
+                    },
+                    {
+                      "bit_rate": 4200000,
+                      "play_addr": {"url_list": ["https://cdn.example.org/video.mp4?watermark=0"]}
+                    },
+                    {
+                      "bit_rate": 3000000,
+                      "play_addr": {"url_list": ["https://cdn.example.org/unknown.mp4"]}
+                    }
+                  ]
+                }
+              }
+            }
+        """.trimIndent()
+
+        val candidates = DouyinMediaExtractor.fromPayload(payload).associateBy { it.url }
+
+        assertEquals(
+            WatermarkStatus.PLATFORM_MARKED_WATERMARKED,
+            candidates.getValue("https://cdn.example.org/playwm/video.mp4").watermark
+        )
+        assertEquals(
+            WatermarkStatus.PLATFORM_MARKED_CLEAR,
+            candidates.getValue("https://cdn.example.org/video.mp4?watermark=0").watermark
+        )
+        assertEquals(
+            WatermarkStatus.UNKNOWN,
+            candidates.getValue("https://cdn.example.org/unknown.mp4").watermark
+        )
+    }
+
+    @Test
     fun neverClaimsNoWatermarkWithoutExplicitPlatformField() {
         val payload = """
             {
