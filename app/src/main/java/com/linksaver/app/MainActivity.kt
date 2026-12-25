@@ -7,9 +7,7 @@ import android.os.Bundle
 import android.os.Build
 import android.content.pm.PackageManager
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -59,7 +57,7 @@ import com.linksaver.app.domain.MediaCandidate
 import com.linksaver.app.domain.MediaKind
 import com.linksaver.app.domain.WatermarkStatus
 import com.linksaver.app.download.DownloadRepository
-import com.linksaver.app.parser.GuestWebResolverActivity
+import com.linksaver.app.parser.HelloTikWebActivity
 import kotlinx.coroutines.delay
 import org.json.JSONArray
 
@@ -141,32 +139,7 @@ private fun LinkSaverApp(sharedText: String) {
         }
     }
 
-    val resolverLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        val data = result.data
-        val raw = data?.getStringExtra(GuestWebResolverActivity.EXTRA_CANDIDATES_JSON).orEmpty()
-        val parsed = runCatching {
-            val arr = JSONArray(raw)
-            (0 until arr.length()).mapNotNull { MediaCandidate.fromJson(arr.optJSONObject(it) ?: return@mapNotNull null) }
-        }.getOrDefault(emptyList())
 
-        resultTitle = data?.getStringExtra(GuestWebResolverActivity.EXTRA_TITLE).orEmpty()
-        resultAuthor = data?.getStringExtra(GuestWebResolverActivity.EXTRA_AUTHOR).orEmpty()
-        resultCoverUrl = data?.getStringExtra(GuestWebResolverActivity.EXTRA_COVER_URL).orEmpty()
-        resultDurationMs = data?.getLongExtra(GuestWebResolverActivity.EXTRA_DURATION_MS, -1L) ?: -1L
-        resultPageUrl = data?.getStringExtra(GuestWebResolverActivity.EXTRA_PAGE_URL).orEmpty()
-        candidates = parsed
-        activeTab = 0
-
-        val baseMessage = data?.getStringExtra(GuestWebResolverActivity.EXTRA_MESSAGE)
-            ?: data?.getStringExtra(GuestWebResolverActivity.EXTRA_ERROR)
-            ?: "没有从公开页面解析到可下载资源。"
-        val diagnostics = data?.getStringExtra(GuestWebResolverActivity.EXTRA_DIAGNOSTICS)
-        status = when {
-            parsed.isNotEmpty() -> "解析完成：找到 ${parsed.count { it.kind == MediaKind.VIDEO }} 个视频档位、${parsed.count { it.kind == MediaKind.AUDIO }} 个音频资源、${parsed.count { it.kind == MediaKind.IMAGE }} 张图片。请选择需要保存的版本。"
-            !diagnostics.isNullOrBlank() -> "$baseMessage\n诊断信息：$diagnostics"
-            else -> baseMessage
-        }
-    }
 
     Scaffold(
         containerColor = Page,
@@ -228,7 +201,7 @@ private fun LinkSaverApp(sharedText: String) {
                                 resultAuthor = ""
                                 resultCoverUrl = ""
                                 resultDurationMs = -1L
-                                resultPageUrl = analysis.url.orEmpty()
+                                resultPageUrl = ""
                                 status = "已识别直链。请选择下载。"
                             }
                             LinkType.PLATFORM_SHARE -> {
@@ -238,10 +211,11 @@ private fun LinkSaverApp(sharedText: String) {
                                 resultCoverUrl = ""
                                 resultDurationMs = -1L
                                 resultPageUrl = ""
-                                status = "正在后台解析${analysis.platform?.label}作品，解析完成后展示媒体选项…"
-                                resolverLauncher.launch(
-                                    Intent(context, GuestWebResolverActivity::class.java)
-                                        .putExtra(GuestWebResolverActivity.EXTRA_SHARE_TEXT, input)
+                                status = "正在打开 HelloTik 解析页面，链接将自动填入。请在页面中点击“解析视频”，再选择下载版本。"
+                                context.startActivity(
+                                    Intent(context, HelloTikWebActivity::class.java)
+                                        .putExtra(HelloTikWebActivity.EXTRA_SHARE_URL, analysis.url)
+                                        .putExtra(HelloTikWebActivity.EXTRA_SHARE_TEXT, input)
                                 )
                             }
                             else -> {
@@ -251,7 +225,7 @@ private fun LinkSaverApp(sharedText: String) {
                         }
                     },
                     onDownload = { candidate ->
-                        runCatching { downloads.enqueue(candidate, resultPageUrl.takeIf { it.isNotBlank() } ?: candidate.referer) }
+                        runCatching { downloads.enqueue(candidate, candidate.referer) }
                             .onSuccess {
                                 val folder = when (candidate.kind) {
                                     MediaKind.IMAGE -> "Pictures"
@@ -501,13 +475,13 @@ private fun SettingsScreen() {
         Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
             Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("LinkSaver Android 1.0", fontWeight = FontWeight.Bold, color = Ink)
-                Text("分享文案解析与公开页面媒体识别在手机本地后台执行。解析后展示作品信息和媒体版本，由你选择下载；文件下载使用 Android 系统 DownloadManager。", color = Muted, fontSize = 12.sp)
+                Text("平台分享链接会在 APP 内打开 HelloTik 官方解析页面。你在页面中手动点击解析并选择下载版本，下载文件由 Android 系统 DownloadManager 保存。分享链接会发送给 HelloTik 服务处理，请先阅读其隐私政策。", color = Muted, fontSize = 12.sp)
                 Divider()
                 Text("隐私", fontWeight = FontWeight.Bold, color = Ink)
-                Text("解析器使用新的临时访客页面，不要求输入平台账号密码，不导入用户账号 Cookie。", color = Muted, fontSize = 12.sp)
+                Text("LinkSaver 不会要求输入平台账号密码，也不会读取或导入其他平台登录 Cookie。HelloTik 页面会按其自身隐私政策处理你提交的分享链接。", color = Muted, fontSize = 12.sp)
                 Divider()
                 Text("平台支持", fontWeight = FontWeight.Bold, color = Ink)
-                Text("抖音使用专用作品详情媒体字段提取，结果会展示实际返回的多档视频源和公开音轨；其他平台目前仍使用公开页面候选提取，尚需逐平台真机验证。", color = Muted, fontSize = 12.sp)
+                Text("抖音、小红书、B站和快手会分别打开 HelloTik 对应页面；微博暂时使用通用入口。可用清晰度、图片和音频以 HelloTik 实际解析结果为准。", color = Muted, fontSize = 12.sp)
                 Divider()
                 Text("水印与使用权", fontWeight = FontWeight.Bold, color = Ink)
                 Text("只选择平台正常公开提供且允许下载的资源。水印状态未知时如实显示；不擦除、裁切或覆盖其他创作者的署名。需要无水印原片时，请使用创作者提供或授权的原始文件。", color = Muted, fontSize = 12.sp)
