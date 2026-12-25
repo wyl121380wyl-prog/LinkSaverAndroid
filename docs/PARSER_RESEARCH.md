@@ -54,13 +54,15 @@ This is a representative review of active/open-source implementations and their 
 
 The previous native resolver was not HelloTik. It loaded platform pages in a hidden WebView, scraped a limited set of public JSON/DOM fields, then sent a guessed media URL to DownloadManager. This was not equivalent to HelloTik's parsing workflow and could fail even when the UI displayed a candidate.
 
-The current implementation instead embeds HelloTik's real parser page inside Android:
+The current implementation embeds HelloTik's real parser page inside Android and observes only the response to its user-triggered parse request:
 
 1. LinkSaver normalizes the shared URL and opens the HelloTik route for the platform.
 2. The URL is prefilled where the website input can be identified.
 3. The user presses HelloTik's visible parse button. LinkSaver does not issue an undocumented API request or fabricate anti-bot state.
 4. The HelloTik page displays the results and its own available quality/image/audio options.
-5. Direct HTTPS download events are handed to Android DownloadManager with the HelloTik root URL as Referer and the WebView User-Agent. The downloader also reuses the page cookie only if the media host did not provide one.
+5. After that user action, LinkSaver observes the same-origin `/api/parse` fetch/XHR response and extracts candidate URLs from the documented `videos`, `video_fullinfo` and `pics` structures.
+6. The native result panel offers those direct HTTPS candidates; Android DownloadManager requests them with `Referer: https://www.hellotik.app/` and the active WebView User-Agent. Cookies are sent only for the actual media host.
+7. The site's own download events are also handed to Android DownloadManager when they expose direct HTTPS URLs. Browser-only `blob:` URLs and segmented HLS/DASH streams are not implemented.
 
 A community workflow review published 2026-11-19 reports the HelloTik parser endpoint path `/api/parse`, result fields including `videos`, `video_fullinfo` and `pics`, and the need for the user to click the visible parse button. The same review reports downloading with `Referer: https://www.hellotik.app/`. This is a community description, not an official API specification. The app intentionally relies on the first-party page instead of hardcoding that private response schema.
 
