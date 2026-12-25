@@ -49,7 +49,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.linksaver.app.domain.CandidateSelector
 import com.linksaver.app.domain.LinkAnalyzer
 import com.linksaver.app.domain.LinkType
 import com.linksaver.app.domain.MediaCandidate
@@ -114,6 +113,11 @@ private fun LinkSaverApp(sharedText: String) {
     var input by rememberSaveable { mutableStateOf(sharedText) }
     var status by rememberSaveable { mutableStateOf("粘贴平台分享链接，或从其他 APP 分享到 LinkSaver。") }
     var candidates by remember { mutableStateOf<List<MediaCandidate>>(emptyList()) }
+    var resultTitle by rememberSaveable { mutableStateOf("") }
+    var resultAuthor by rememberSaveable { mutableStateOf("") }
+    var resultCoverUrl by rememberSaveable { mutableStateOf("") }
+    var resultDurationMs by rememberSaveable { mutableStateOf(-1L) }
+    var resultPageUrl by rememberSaveable { mutableStateOf("") }
     var activeTab by rememberSaveable { mutableStateOf(0) }
     var tasks by remember { mutableStateOf(downloads.tasks()) }
 
@@ -141,45 +145,22 @@ private fun LinkSaverApp(sharedText: String) {
             (0 until arr.length()).mapNotNull { MediaCandidate.fromJson(arr.optJSONObject(it) ?: return@mapNotNull null) }
         }.getOrDefault(emptyList())
 
-        // Pick one eligible source automatically. A Douyin /video/ route must not
-        // fall back to a poster or profile image if no actual video stream was found.
-        val pageUrl = data?.getStringExtra(GuestWebResolverActivity.EXTRA_PAGE_URL)
-        val platform = LinkAnalyzer.analyze(input).platform
-        val selected = CandidateSelector.bestForPage(parsed, platform, pageUrl)
-        val eligible = parsed.filter { it.watermark != WatermarkStatus.PLATFORM_MARKED_WATERMARKED }
-        val isDouyinVideoPage = platform == com.linksaver.app.domain.Platform.DOUYIN &&
-            pageUrl.orEmpty().contains(Regex("/video/\\d+"))
+        resultTitle = data?.getStringExtra(GuestWebResolverActivity.EXTRA_TITLE).orEmpty()
+        resultAuthor = data?.getStringExtra(GuestWebResolverActivity.EXTRA_AUTHOR).orEmpty()
+        resultCoverUrl = data?.getStringExtra(GuestWebResolverActivity.EXTRA_COVER_URL).orEmpty()
+        resultDurationMs = data?.getLongExtra(GuestWebResolverActivity.EXTRA_DURATION_MS, -1L) ?: -1L
+        resultPageUrl = data?.getStringExtra(GuestWebResolverActivity.EXTRA_PAGE_URL).orEmpty()
+        candidates = parsed
+        activeTab = 0
+
         val baseMessage = data?.getStringExtra(GuestWebResolverActivity.EXTRA_MESSAGE)
             ?: data?.getStringExtra(GuestWebResolverActivity.EXTRA_ERROR)
-            ?: "未从公开页面中发现可下载的媒体资源。"
+            ?: "没有从公开页面解析到可下载资源。"
         val diagnostics = data?.getStringExtra(GuestWebResolverActivity.EXTRA_DIAGNOSTICS)
-
-        candidates = emptyList()
-        activeTab = 0
-        if (selected == null) {
-            status = when {
-                parsed.isNotEmpty() && eligible.isEmpty() ->
-                    "已找到媒体地址，但平台明确标记为带水印；为避免误下载，没有自动加入队列。"
-                isDouyinVideoPage && eligible.none { it.kind == MediaKind.VIDEO } ->
-                    "只发现封面或图片，没有找到视频播放流；为避免把封面误当视频下载，本次未下载。"
-                !diagnostics.isNullOrBlank() -> "$baseMessage\n诊断信息：$diagnostics"
-                else -> baseMessage
-            }
-        } else {
-            val watermarkNote = when (selected.watermark) {
-                WatermarkStatus.PLATFORM_MARKED_CLEAR -> "平台字段标记无水印，尚未做画面级验证"
-                WatermarkStatus.UNKNOWN -> "水印状态未知"
-                WatermarkStatus.PLATFORM_MARKED_WATERMARKED -> "平台标记带水印"
-            }
-            status = "已解析到${selected.kind.label}（$watermarkNote），正在自动下载…"
-            runCatching {
-                downloads.enqueue(selected, pageUrl)
-            }.onSuccess {
-                tasks = downloads.tasks()
-                status = "解析成功，已自动加入下载队列。可在「下载」页查看进度。$watermarkNote"
-            }.onFailure {
-                status = "已解析到媒体资源，但自动下载失败：${it.message}"
-            }
+        status = when {
+            parsed.isNotEmpty() -> "解析完成：找到 ${parsed.count { it.kind == MediaKind.VIDEO }} 个视频档位、${parsed.count { it.kind == MediaKind.AUDIO }} 个音频资源、${parsed.count { it.kind == MediaKind.IMAGE }} 张图片。请选择需要保存的版本。"
+            !diagnostics.isNullOrBlank() -> "$baseMessage\n诊断信息：$diagnostics"
+            else -> baseMessage
         }
     }
 
@@ -217,6 +198,10 @@ private fun LinkSaverApp(sharedText: String) {
                     onInput = { input = it },
                     status = status,
                     candidates = candidates,
+                    resultTitle = resultTitle,
+                    resultAuthor = resultAuthor,
+                    resultCoverUrl = resultCoverUrl,
+                    resultDurationMs = resultDurationMs,
                     onPaste = {
                         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         input = cm.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
@@ -227,24 +212,29 @@ private fun LinkSaverApp(sharedText: String) {
                         when (analysis.type) {
                             LinkType.DIRECT_MEDIA -> {
                                 val kind = analysis.directKind
-                                val candidate = MediaCandidate(
-                                    url = analysis.url!!,
-                                    kind = kind,
-                                    sourceField = "direct-link",
-                                    watermark = WatermarkStatus.UNKNOWN
+                                candidates = listOf(
+                                    MediaCandidate(
+                                        url = analysis.url!!,
+                                        kind = kind,
+                                        sourceField = "direct-link",
+                                        watermark = WatermarkStatus.UNKNOWN
+                                    )
                                 )
-                                candidates = emptyList()
-                                status = "已识别${kind.label}直链，正在自动下载…"
-                                runCatching { downloads.enqueue(candidate) }
-                                    .onSuccess {
-                                        tasks = downloads.tasks()
-                                        status = "已识别直链，已自动加入下载队列。水印状态未知。"
-                                    }
-                                    .onFailure { status = "自动下载失败：${it.message}" }
+                                resultTitle = "媒体直链"
+                                resultAuthor = ""
+                                resultCoverUrl = ""
+                                resultDurationMs = -1L
+                                resultPageUrl = analysis.url
+                                status = "已识别直链。请选择下载。"
                             }
                             LinkType.PLATFORM_SHARE -> {
                                 candidates = emptyList()
-                                status = "正在后台解析${analysis.platform?.label}分享内容，成功后自动下载… (不会显示网页)"
+                                resultTitle = ""
+                                resultAuthor = ""
+                                resultCoverUrl = ""
+                                resultDurationMs = -1L
+                                resultPageUrl = ""
+                                status = "正在后台解析${analysis.platform?.label}作品，解析完成后展示媒体选项…"
                                 resolverLauncher.launch(
                                     Intent(context, GuestWebResolverActivity::class.java)
                                         .putExtra(GuestWebResolverActivity.EXTRA_SHARE_TEXT, input)
@@ -276,6 +266,10 @@ private fun HomeScreen(
     onInput: (String) -> Unit,
     status: String,
     candidates: List<MediaCandidate>,
+    resultTitle: String,
+    resultAuthor: String,
+    resultCoverUrl: String,
+    resultDurationMs: Long,
     onPaste: () -> Unit,
     onParse: () -> Unit,
     onDownload: (MediaCandidate) -> Unit
@@ -293,7 +287,7 @@ private fun HomeScreen(
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text("SMART MEDIA SAVER", color = Color(0xFFB7E9D7), fontSize = 10.sp, fontWeight = FontWeight.Bold)
                     Text("保存喜欢的视频与图片", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 23.sp)
-                    Text("粘贴分享文案，点击一次，自动识别媒体并下载到手机。", color = Color(0xFFD8EEE5), fontSize = 12.sp)
+                    Text("粘贴分享文案，点击解析，查看作品信息、清晰度与音频选项。", color = Color(0xFFD8EEE5), fontSize = 12.sp)
                     OutlinedTextField(
                         value = input,
                         onValueChange = onInput,
@@ -332,9 +326,58 @@ private fun HomeScreen(
             }
         }
         if (candidates.isNotEmpty()) {
-            item { Text("解析到的媒体资源（${candidates.size}）", color = Ink, fontWeight = FontWeight.Bold) }
-            items(candidates) { candidate ->
-                CandidateCard(candidate = candidate, onDownload = { onDownload(candidate) })
+            item {
+                Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(16.dp)) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("解析结果", color = Ink, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        if (resultTitle.isNotBlank()) Text(resultTitle, color = Ink, fontWeight = FontWeight.SemiBold)
+                        if (resultAuthor.isNotBlank()) Text("作者：$resultAuthor", color = Muted, fontSize = 12.sp)
+                        if (resultDurationMs > 0) Text("时长：${formatDuration(resultDurationMs)}", color = Muted, fontSize = 12.sp)
+                        Text("已找到 ${candidates.count { it.kind == MediaKind.VIDEO }} 个视频版本、${candidates.count { it.kind == MediaKind.AUDIO }} 个音频资源、${candidates.count { it.kind == MediaKind.IMAGE }} 张图片。", color = Muted, fontSize = 11.sp)
+                    }
+                }
+            }
+
+            val videoItems = com.linksaver.app.domain.CandidateRanking.rank(candidates.filter { it.kind == MediaKind.VIDEO })
+            val audioItems = com.linksaver.app.domain.CandidateRanking.rank(candidates.filter { it.kind == MediaKind.AUDIO })
+            val imageItems = com.linksaver.app.domain.CandidateRanking.rank(candidates.filter { it.kind == MediaKind.IMAGE })
+            val highestVideo = videoItems.firstOrNull()
+            val smallestVideo = videoItems.lastOrNull()
+
+            if (videoItems.isNotEmpty()) {
+                item { Text("视频清晰度", color = Ink, fontWeight = FontWeight.Bold) }
+                items(videoItems, key = { it.url }) { candidate ->
+                    val label = when {
+                        candidate.watermark == WatermarkStatus.PLATFORM_MARKED_WATERMARKED -> "平台标记带水印"
+                        candidate == highestVideo && videoItems.size > 1 -> "最高画质"
+                        candidate == smallestVideo && videoItems.size > 1 -> "省流 / 小体积"
+                        else -> "可选画质"
+                    }
+                    CandidateCard(candidate = candidate, qualityLabel = label, onDownload = { onDownload(candidate) })
+                }
+                if (videoItems.size > 1) {
+                    item {
+                        Text(
+                            "省流下载会选择平台公开返回的较低分辨率/码率版本，不会重新编码压缩原视频；实际档位以作品可用资源为准。",
+                            color = Muted,
+                            fontSize = 10.sp
+                        )
+                    }
+                }
+            }
+
+            if (audioItems.isNotEmpty()) {
+                item { Text("音频", color = Ink, fontWeight = FontWeight.Bold) }
+                items(audioItems, key = { "audio_${it.url}" }) { candidate ->
+                    CandidateCard(candidate = candidate, qualityLabel = "作品公开音轨", onDownload = { onDownload(candidate) })
+                }
+            }
+
+            if (imageItems.isNotEmpty()) {
+                item { Text("图片 / 封面", color = Ink, fontWeight = FontWeight.Bold) }
+                items(imageItems, key = { "image_${it.url}" }) { candidate ->
+                    CandidateCard(candidate = candidate, qualityLabel = "图片资源", onDownload = { onDownload(candidate) })
+                }
             }
         }
         item {
@@ -348,16 +391,39 @@ private fun HomeScreen(
 }
 
 @Composable
-private fun CandidateCard(candidate: MediaCandidate, onDownload: () -> Unit) {
+private fun CandidateCard(
+    candidate: MediaCandidate,
+    qualityLabel: String,
+    onDownload: () -> Unit
+) {
+    val markedWatermark = candidate.watermark == WatermarkStatus.PLATFORM_MARKED_WATERMARKED
+    val typeLabel = when (candidate.kind) {
+        MediaKind.VIDEO -> "视频"
+        MediaKind.AUDIO -> "音频"
+        MediaKind.IMAGE -> "图片"
+        MediaKind.UNKNOWN -> "媒体"
+    }
+    val actionLabel = when (candidate.kind) {
+        MediaKind.VIDEO -> if (qualityLabel.contains("省流")) "省流下载" else "下载视频"
+        MediaKind.AUDIO -> "下载音频"
+        MediaKind.IMAGE -> "下载图片"
+        MediaKind.UNKNOWN -> "下载"
+    }
     Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(16.dp)) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                Text(if (candidate.kind == MediaKind.VIDEO) "视频资源" else "图片资源", color = Ink, fontWeight = FontWeight.Bold)
-                Text(candidate.resolutionLabel, color = Forest, fontWeight = FontWeight.Bold)
+                Text("$typeLabel · $qualityLabel", color = Ink, fontWeight = FontWeight.Bold)
+                Text(if (candidate.kind == MediaKind.IMAGE) candidate.fileExtension.uppercase() else candidate.resolutionLabel, color = Forest, fontWeight = FontWeight.Bold)
             }
             Text(candidate.detailLabel, color = Muted, fontSize = 11.sp)
-            Text("来源字段：${candidate.sourceField}", color = Muted, fontSize = 10.sp)
-            Button(onClick = onDownload, modifier = Modifier.fillMaxWidth()) { Text("下载此资源") }
+            if (candidate.hasAudio == false && candidate.kind == MediaKind.VIDEO) {
+                Text("此视频资源未标记包含音轨", color = Muted, fontSize = 10.sp)
+            }
+            if (markedWatermark) {
+                Text("平台字段明确标记带水印，不作为无水印版本提供。", color = Color(0xFFB45A32), fontSize = 11.sp)
+            } else {
+                Button(onClick = onDownload, modifier = Modifier.fillMaxWidth()) { Text(actionLabel) }
+            }
         }
     }
 }
@@ -414,7 +480,7 @@ private fun SettingsScreen() {
         Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
             Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("LinkSaver Android 1.0", fontWeight = FontWeight.Bold, color = Ink)
-                Text("分享文案解析、公开页面媒体识别和直接媒体下载均在手机本地执行。后台解析不显示访客网页；下载由 Android 系统 DownloadManager 执行。", color = Muted, fontSize = 12.sp)
+                Text("分享文案解析与公开页面媒体识别在手机本地后台执行。解析后展示作品信息和媒体版本，由你选择下载；文件下载使用 Android 系统 DownloadManager。", color = Muted, fontSize = 12.sp)
                 Divider()
                 Text("隐私", fontWeight = FontWeight.Bold, color = Ink)
                 Text("解析器使用新的临时访客页面，不要求输入平台账号密码，不导入用户账号 Cookie。", color = Muted, fontSize = 12.sp)
@@ -427,6 +493,13 @@ private fun SettingsScreen() {
             }
         }
     }
+}
+
+private fun formatDuration(durationMs: Long): String {
+    val totalSeconds = (durationMs / 1000L).coerceAtLeast(0L)
+    val minutes = totalSeconds / 60L
+    val seconds = totalSeconds % 60L
+    return "%d:%02d".format(minutes, seconds)
 }
 
 private fun formatBytes(bytes: Long): String = when {
