@@ -287,9 +287,9 @@ class HelloTikWebActivity : ComponentActivity() {
                     const href = a.href || '';
                     const text = ((a.innerText || '') + ' ' + (a.getAttribute('aria-label') || '') + ' ' + (a.download || '')).toLowerCase();
                     if (!/^https?:/.test(href)) return;
-                    if (/\\.(mp4|m4v|mov|webm)(?:$|[?#])/i.test(href) || /video|视频/.test(text)) add('videos', href);
-                    else if (/\\.(mp3|m4a|aac|ogg|opus|wav|flac)(?:$|[?#])/i.test(href) || /audio|music|音频/.test(text)) add('audio', href);
-                    else if (/\\.(jpg|jpeg|png|webp|gif|avif)(?:$|[?#])/i.test(href) && (a.hasAttribute('download') || /download|下载|保存/.test(text))) add('pics', href);
+                    if (/\.(mp4|m4v|mov|webm)(?:$|[?#])/i.test(href) || /video|视频/.test(text)) add('videos', href);
+                    else if (/\.(mp3|m4a|aac|ogg|opus|wav|flac)(?:$|[?#])/i.test(href) || /audio|music|音频/.test(text)) add('audio', href);
+                    else if (/\.(jpg|jpeg|png|webp|gif|avif)(?:$|[?#])/i.test(href) && (a.hasAttribute('download') || /download|下载|保存/.test(text))) add('pics', href);
                   });
                   document.querySelectorAll('img[src]').forEach(img => {
                     const w = img.naturalWidth || img.width || 0;
