@@ -7,15 +7,16 @@ LinkSaver is an Android wrapper around HelloTik's own parsing page. The native a
 - Android share-sheet integration (`ACTION_SEND` / `text/plain`) and manual paste of full share text.
 - URL recognition for Douyin, Xiaohongshu, Bilibili, Weibo and Kuaishou, with route selection for HelloTik's corresponding pages where available.
 - An in-app, visible Android WebView loads the real HelloTik page. The share URL is prefilled where the page input is discoverable; the user performs the site's normal parse action.
-- The app does not call HelloTik's undocumented API directly, invent a ticket, simulate anti-bot tokens, or bypass verification.
-- Direct downloads initiated by the HelloTik page are handed to Android `DownloadManager`. Requests use the HelloTik page as the Referer and the active WebView User-Agent; WebView cookies are reused only when available.
+- After the user manually presses HelloTik's Parse button, LinkSaver observes the page's same-origin `/api/parse` fetch/XHR response and extracts HTTPS entries from the community-documented `videos`, `video_fullinfo` and `pics` result groups. The app does not issue that request itself, invent a ticket, simulate anti-bot tokens, or bypass verification.
+- Extracted direct media URLs are displayed in a native download panel. Requests use the HelloTik root page as Referer and the active WebView User-Agent. Cookies are sent only when they belong to the actual media host.
+- The embedded page's own download actions are also handed to Android `DownloadManager` where they expose a direct HTTPS URL. Browser-only `blob:` downloads are not yet supported.
 - Download history, progress, status and open-file action.
 
 ## Important limitations (read before testing)
 
 - Platform links are submitted to HelloTik for processing. Review its [privacy policy](https://www.hellotik.app/en/privacy) and terms before using the service; LinkSaver itself does not operate HelloTik's parser backend.
 - HelloTik's website and undocumented response/download behavior may change. The app embeds the real page instead of depending on a copied private API contract.
-- A current community workflow review reports that HelloTik expects a user to click its visible parse button and that its parser response includes fields such as `videos`, `video_fullinfo` and `pics`. This is community documentation, not an official API specification.
+- A community workflow review reports that HelloTik expects a user to click its visible parse button and that its parser response includes fields such as `videos`, `video_fullinfo` and `pics`. LinkSaver watches the response to the page's own request; this is community-documented behavior, not an official API specification. If HelloTik changes its endpoint or response schema, native extraction may stop working.
 - Android DownloadManager can handle direct HTTPS media downloads. If a page uses a browser-only `blob:` URL or another transfer mechanism that does not trigger WebView's DownloadListener, that particular download may still need a dedicated bridge.
 - Route availability varies by platform. Douyin, Rednote, Bilibili and Kuaishou have corresponding pages in the current app; Weibo currently falls back to HelloTik's general page. This has not been verified end-to-end on every platform.
 - HelloTik may reject expired/private links, rate-limit repeated parsing, or require a visible user action. LinkSaver does not bypass CAPTCHA, access controls or anti-bot challenges.
