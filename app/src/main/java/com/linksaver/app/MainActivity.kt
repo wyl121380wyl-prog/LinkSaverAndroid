@@ -1,5 +1,6 @@
 package com.linksaver.app
 
+import android.app.Activity
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
@@ -8,6 +9,8 @@ import android.os.Build
 import android.content.pm.PackageManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -57,9 +60,11 @@ import com.linksaver.app.domain.MediaCandidate
 import com.linksaver.app.domain.MediaKind
 import com.linksaver.app.domain.WatermarkStatus
 import com.linksaver.app.download.DownloadRepository
+import com.linksaver.app.parser.GuestWebResolverActivity
 import com.linksaver.app.parser.HelloTikWebActivity
 import kotlinx.coroutines.delay
 import org.json.JSONArray
+import org.json.JSONObject
 
 private val Forest = Color(0xFF148B6D)
 private val Ink = Color(0xFF20332E)
@@ -122,6 +127,39 @@ private fun LinkSaverApp(sharedText: String) {
     var resultPageUrl by rememberSaveable { mutableStateOf("") }
     var activeTab by rememberSaveable { mutableStateOf(0) }
     var tasks by remember { mutableStateOf(downloads.tasks()) }
+
+    val douyinResolverLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val data = result.data
+        val rawCandidates = data?.getStringExtra(GuestWebResolverActivity.EXTRA_CANDIDATES_JSON).orEmpty()
+        val parsedCandidates = runCatching {
+            val array = JSONArray(rawCandidates)
+            (0 until array.length()).mapNotNull { index ->
+                MediaCandidate.fromJson(array.optJSONObject(index) ?: JSONObject())
+            }
+        }.getOrDefault(emptyList())
+
+        resultTitle = data?.getStringExtra(GuestWebResolverActivity.EXTRA_TITLE).orEmpty()
+        resultAuthor = data?.getStringExtra(GuestWebResolverActivity.EXTRA_AUTHOR).orEmpty()
+        resultCoverUrl = data?.getStringExtra(GuestWebResolverActivity.EXTRA_COVER_URL).orEmpty()
+        resultDurationMs = data?.getLongExtra(GuestWebResolverActivity.EXTRA_DURATION_MS, -1L) ?: -1L
+        resultPageUrl = data?.getStringExtra(GuestWebResolverActivity.EXTRA_PAGE_URL).orEmpty()
+
+        val baseMessage = data?.getStringExtra(GuestWebResolverActivity.EXTRA_MESSAGE)
+            ?: data?.getStringExtra(GuestWebResolverActivity.EXTRA_ERROR)
+            ?: "抖音解析未返回结果。"
+        val diagnostics = runCatching {
+            JSONObject(data?.getStringExtra(GuestWebResolverActivity.EXTRA_DIAGNOSTICS).orEmpty())
+        }.getOrNull()
+        val diagnosticSummary = diagnostics?.let {
+            "诊断：JSON ${it.optInt("jsonResponses")}、详情响应 ${it.optInt("detailResponses")}、候选 ${it.optInt("rawVideoCandidates")}、通过探测 ${it.optInt("probePassed")}、失败 ${it.optInt("probeFailed")}。"
+        }.orEmpty()
+        val errors = data?.getStringExtra(GuestWebResolverActivity.EXTRA_ERRORS).orEmpty()
+
+        candidates = if (result.resultCode == Activity.RESULT_OK) parsedCandidates else emptyList()
+        status = listOf(baseMessage, diagnosticSummary, errors).filter { it.isNotBlank() }.joinToString("\n")
+    }
 
     LaunchedEffect(sharedText) {
         if (sharedText.isNotBlank()) {
@@ -211,12 +249,20 @@ private fun LinkSaverApp(sharedText: String) {
                                 resultCoverUrl = ""
                                 resultDurationMs = -1L
                                 resultPageUrl = ""
-                                status = "正在打开 HelloTik 解析页面，链接将自动填入。请在页面中点击“解析视频”，再选择下载版本。"
-                                context.startActivity(
-                                    Intent(context, HelloTikWebActivity::class.java)
-                                        .putExtra(HelloTikWebActivity.EXTRA_SHARE_URL, analysis.url)
-                                        .putExtra(HelloTikWebActivity.EXTRA_SHARE_TEXT, input)
-                                )
+                                if (analysis.platform?.name == "DOUYIN") {
+                                    status = "正在访问抖音公开作品页，捕获详情数据并验证视频源（不经过 HelloTik）。"
+                                    douyinResolverLauncher.launch(
+                                        Intent(context, GuestWebResolverActivity::class.java)
+                                            .putExtra(GuestWebResolverActivity.EXTRA_SHARE_TEXT, input)
+                                    )
+                                } else {
+                                    status = "正在打开第三方平台解析页面…"
+                                    context.startActivity(
+                                        Intent(context, HelloTikWebActivity::class.java)
+                                            .putExtra(HelloTikWebActivity.EXTRA_SHARE_URL, analysis.url)
+                                            .putExtra(HelloTikWebActivity.EXTRA_SHARE_TEXT, input)
+                                    )
+                                }
                             }
                             else -> {
                                 candidates = emptyList()
