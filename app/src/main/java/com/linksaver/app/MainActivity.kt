@@ -49,7 +49,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.linksaver.app.domain.CandidateRanking
+import com.linksaver.app.domain.CandidateSelector
 import com.linksaver.app.domain.LinkAnalyzer
 import com.linksaver.app.domain.LinkType
 import com.linksaver.app.domain.MediaCandidate
@@ -141,9 +141,14 @@ private fun LinkSaverApp(sharedText: String) {
             (0 until arr.length()).mapNotNull { MediaCandidate.fromJson(arr.optJSONObject(it) ?: return@mapNotNull null) }
         }.getOrDefault(emptyList())
 
-        // Do not silently download a source the platform explicitly marks as watermarked.
+        // Pick one eligible source automatically. A Douyin /video/ route must not
+        // fall back to a poster or profile image if no actual video stream was found.
+        val pageUrl = data?.getStringExtra(GuestWebResolverActivity.EXTRA_PAGE_URL)
+        val platform = LinkAnalyzer.analyze(input).platform
+        val selected = CandidateSelector.bestForPage(parsed, platform, pageUrl)
         val eligible = parsed.filter { it.watermark != WatermarkStatus.PLATFORM_MARKED_WATERMARKED }
-        val selected = CandidateRanking.rank(eligible).firstOrNull()
+        val isDouyinVideoPage = platform == com.linksaver.app.domain.Platform.DOUYIN &&
+            pageUrl.orEmpty().contains(Regex("/video/\\d+"))
         val baseMessage = data?.getStringExtra(GuestWebResolverActivity.EXTRA_MESSAGE)
             ?: data?.getStringExtra(GuestWebResolverActivity.EXTRA_ERROR)
             ?: "未从公开页面中发现可下载的媒体资源。"
@@ -152,11 +157,14 @@ private fun LinkSaverApp(sharedText: String) {
         candidates = emptyList()
         activeTab = 0
         if (selected == null) {
-            status = if (parsed.isNotEmpty()) {
-                "已找到媒体地址，但平台明确标记为带水印；为避免误下载，没有自动加入队列。"
-            } else if (!diagnostics.isNullOrBlank()) {
-                "$baseMessage\n诊断信息：$diagnostics"
-            } else baseMessage
+            status = when {
+                parsed.isNotEmpty() && eligible.isEmpty() ->
+                    "已找到媒体地址，但平台明确标记为带水印；为避免误下载，没有自动加入队列。"
+                isDouyinVideoPage && eligible.none { it.kind == MediaKind.VIDEO } ->
+                    "只发现封面或图片，没有找到视频播放流；为避免把封面误当视频下载，本次未下载。"
+                !diagnostics.isNullOrBlank() -> "$baseMessage\n诊断信息：$diagnostics"
+                else -> baseMessage
+            }
         } else {
             val watermarkNote = when (selected.watermark) {
                 WatermarkStatus.PLATFORM_MARKED_CLEAR -> "平台字段标记无水印，尚未做画面级验证"
@@ -165,7 +173,7 @@ private fun LinkSaverApp(sharedText: String) {
             }
             status = "已解析到${selected.kind.label}（$watermarkNote），正在自动下载…"
             runCatching {
-                downloads.enqueue(selected, data?.getStringExtra(GuestWebResolverActivity.EXTRA_PAGE_URL))
+                downloads.enqueue(selected, pageUrl)
             }.onSuccess {
                 tasks = downloads.tasks()
                 status = "解析成功，已自动加入下载队列。可在「下载」页查看进度。$watermarkNote"
