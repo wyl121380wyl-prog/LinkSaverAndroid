@@ -203,6 +203,7 @@ object DouyinMediaExtractor {
     ) {
         val kbps = bitrate?.let { if (it > 100_000) (it / 1000).toInt() else it.toInt() }
         urls.distinct().forEach { url ->
+            val effectiveWatermark = watermarkOfUrl(url) ?: watermark
             output += MediaCandidate(
                 url = url,
                 kind = kind,
@@ -212,9 +213,23 @@ object DouyinMediaExtractor {
                 bitrateKbps = kbps,
                 codec = codec,
                 hasAudio = audio,
-                watermark = watermark,
+                watermark = effectiveWatermark,
                 referer = referer
             )
+        }
+    }
+
+    /**
+     * URL markers are useful negative evidence, not proof of a clean image.
+     * Never infer "no watermark" from the absence of a marker.
+     */
+    private fun watermarkOfUrl(raw: String): WatermarkStatus? {
+        val lower = raw.lowercase(Locale.ROOT)
+        return when {
+            listOf("playwm", "tplv-dy-water", "dy-water", "owner_watermark", "watermark_image", "watermark=1")
+                .any(lower::contains) -> WatermarkStatus.PLATFORM_MARKED_WATERMARKED
+            lower.contains("watermark=0") -> WatermarkStatus.PLATFORM_MARKED_CLEAR
+            else -> null
         }
     }
 
