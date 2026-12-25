@@ -56,6 +56,13 @@ object HelloTikResultExtractor {
             }
             is String -> {
                 val raw = node.trim()
+                if (raw.startsWith("{") || raw.startsWith("[")) {
+                    val nested = runCatching { JSONTokener(raw).nextValue() }.getOrNull()
+                    if (nested is JSONObject || nested is JSONArray) {
+                        walk(nested, path, inherited, referer, output, depth + 1)
+                        return
+                    }
+                }
                 if (!raw.startsWith("https://", ignoreCase = true)) return
                 val kind = inferKind(path, raw) ?: return
                 if (kind == MediaKind.VIDEO && isSegmentedStream(raw)) return
