@@ -50,27 +50,19 @@ This is a representative review of active/open-source implementations and their 
   - The Douyin path attempts the public web aweme detail endpoint. Issue https://github.com/yt-dlp/yt-dlp/issues/17055 (opened 2026-06-24) reports cases where the endpoint returns an empty response, even when cookies exist; the discussion points to observing the page's own response/media source as a fallback.
   - Therefore, adding yt-dlp alone would not make Douyin parsing reliable. Its maintained extractors may still be useful for other platforms, but the bundled Android wrapper/engine has GPL-3.0 licensing and increases application size and maintenance obligations.
 
-## Conclusions
+## Current integration decision
 
-1. The user-facing workflow should be paste/share -> one tap -> background resolve -> result card with actual work metadata and available media variants. The user then selects the desired file. A visible intermediate browser window is not necessary UX.
-2. Link parsing should be separated from downloading. The parser returns structured candidates and diagnostics; the UI groups those by video quality, public audio tracks and images; the download repository handles the selected file.
-3. Platforms should ultimately have dedicated handlers (URL normalization, response parsing, media-kind handling, request headers), with a generic fallback only for sites without a verified handler.
-4. For Douyin, parsing should prefer actual playback variants from `video.bit_rate[].play_addr` or SSR `video.bitRateList[].playApi`, ranked by resolution/bitrate, rather than indiscriminately treating any URL or `download_addr` as the source.
-5. A URL field or a path that looks like a playback URL does not prove that the media is unwatermarked. If the platform explicitly marks a resource as watermarked, LinkSaver should not offer it as a watermark-free option. If the status is unknown, the UI must say so. The app must not erase, crop, mask or replace creator attribution.
-6. “省流 / 小体积” currently means choosing a lower-bitrate source the platform actually returned. It is not a transcoding/compression operation. “Audio” currently means a separately exposed public music/audio URL; complete demuxing of the mixed audio track from arbitrary downloaded video is not implemented.
-7. No single project guarantees that every Douyin link, image note, private post, region-limited post or verification-gated post is downloadable. The public page must actually expose an accessible media source.
+The previous native resolver was not HelloTik. It loaded platform pages in a hidden WebView, scraped a limited set of public JSON/DOM fields, then sent a guessed media URL to DownloadManager. This was not equivalent to HelloTik's parsing workflow and could fail even when the UI displayed a candidate.
 
-## Changes made in this revision
+The current implementation instead embeds HelloTik's real parser page inside Android:
 
-- Replaced the visible guest-browser UI with a transparent background WebView activity. The WebView still runs internally to capture public page responses, but the user should remain on the LinkSaver screen.
-- Added a dedicated Kotlin Douyin media extractor for aweme detail / SSR playback fields, including bitrate variants, URL-list and array-style address shapes.
-- Excluded `download_addr` from the default Douyin candidate pool. This is a source-selection policy, not a watermark-removal method.
-- Changed the resolver result contract to return title, author, cover URL and duration where the public work JSON exposes them.
-- Added a result card with cover preview, available video quality variants, separately exposed audio candidates, image options and per-item download actions.
-- Added an optional Coil image loader to show the work cover returned by the public data.
-- Added audio media MIME types and saves audio files under Music/LinkSaver.
-- Added unit tests for bitrate selection, SSR playback data, object/array URL shapes, work metadata, public audio URLs, explicit/unknown watermark metadata and segmented-stream rejection.
-- Added a JVM test dependency on the real `org.json` implementation because Android SDK JSON classes are stubs in local JVM unit tests.
+1. LinkSaver normalizes the shared URL and opens the HelloTik route for the platform.
+2. The URL is prefilled where the website input can be identified.
+3. The user presses HelloTik's visible parse button. LinkSaver does not issue an undocumented API request or fabricate anti-bot state.
+4. The HelloTik page displays the results and its own available quality/image/audio options.
+5. Direct HTTPS download events are handed to Android DownloadManager with the HelloTik root URL as Referer and the WebView User-Agent. The downloader also reuses the page cookie only if the media host did not provide one.
+
+A community workflow review published 2026-11-19 reports the HelloTik parser endpoint path `/api/parse`, result fields including `videos`, `video_fullinfo` and `pics`, and the need for the user to click the visible parse button. The same review reports downloading with `Referer: https://www.hellotik.app/`. This is a community description, not an official API specification. The app intentionally relies on the first-party page instead of hardcoding that private response schema.
 
 ## Remaining work / validation
 
