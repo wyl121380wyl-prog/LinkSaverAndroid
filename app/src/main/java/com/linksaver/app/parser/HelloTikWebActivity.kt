@@ -251,7 +251,8 @@ class HelloTikWebActivity : ComponentActivity() {
               function deliver(url, body, status) {
                 try {
                   if (body && body.length <= 5000000 && window.LinkSaverBridge) {
-                    window.LinkSaverBridge.onParseResponse(String(url), String(body), Number(status || 0));
+                    const absoluteUrl = new URL(String(url || ''), location.href).toString();
+                    window.LinkSaverBridge.onParseResponse(absoluteUrl, String(body), Number(status || 0));
                   }
                 } catch(e) {}
               }
