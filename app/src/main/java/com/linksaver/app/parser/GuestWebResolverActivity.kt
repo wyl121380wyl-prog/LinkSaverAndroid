@@ -4,11 +4,13 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -110,51 +112,27 @@ class GuestWebResolverActivity : ComponentActivity() {
         handler.postDelayed(timeoutRunnable, 18000)
     }
 
+    /**
+     * The resolver runs behind the LinkSaver screen. The WebView remains attached and
+     * full-sized so responsive pages load normally, but both its view and Activity
+     * window are transparent. The user never sees a guest-browser screen.
+     */
     private fun createUi() {
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.rgb(246, 248, 247))
-            setPadding(22, 20, 22, 12)
+        window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        val root = FrameLayout(this).apply { setBackgroundColor(Color.TRANSPARENT) }
+        webView = WebView(this).apply {
+            alpha = 0f
+            setBackgroundColor(Color.TRANSPARENT)
         }
-        val title = TextView(this).apply {
-            text = "LinkSaver · ${currentPlatform?.label ?: "平台"}公开页面解析"
-            textSize = 18f
-            setTextColor(Color.rgb(26, 52, 46))
-            setPadding(0, 0, 0, 8)
-        }
-        statusText = TextView(this).apply {
-            text = "准备浏览器…"
-            textSize = 13f
-            setTextColor(Color.rgb(87, 106, 100))
-            setPadding(0, 0, 0, 8)
-        }
-        progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-            isIndeterminate = true
-            max = 100
-        }
-        webView = WebView(this)
-        val note = TextView(this).apply {
-            text = "正在自动检查公开页面并整理媒体资源，无需点击视频或手动结束；结果就绪后会自动返回。若平台要求登录、验证或限制访问，解析会停止，不会尝试绕过。"
-            textSize = 11f
-            setTextColor(Color.rgb(105, 119, 114))
-            setPadding(0, 8, 0, 8)
-        }
-        val stop = TextView(this).apply {
-            text = "立即结束并查看结果"
-            textSize = 14f
-            gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
-            setBackgroundColor(Color.rgb(22, 143, 111))
-            setPadding(12, 14, 12, 14)
-            setOnClickListener { finishWithResults("用户结束页面检查") }
-        }
-        root.addView(title)
-        root.addView(statusText)
-        root.addView(progress, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 5))
-        root.addView(webView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-        root.addView(note)
-        root.addView(stop, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        root.addView(
+            webView,
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        )
+        // Status holders are retained for diagnostics but are deliberately not attached.
+        statusText = TextView(this)
+        progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal)
         setContentView(root)
+        overridePendingTransition(0, 0)
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -323,8 +301,24 @@ class GuestWebResolverActivity : ComponentActivity() {
             when (msg.optString("kind")) {
                 "jsonResponse" -> {
                     jsonResponses++
-                    if (msg.optString("url").contains(Regex("aweme|detail|playurl|video|feed|note", RegexOption.IGNORE_CASE))) detailResponses++
-                    CandidateExtractor.fromPayload(msg.optString("body"), finalPageUrl).forEach(::addCandidate)
+                    val responseUrl = msg.optString("url")
+                    if (responseUrl.contains(Regex("aweme|detail|playurl|video|feed|note", RegexOption.IGNORE_CASE))) detailResponses++
+                    val body = msg.optString("body")
+                    val isDouyinDetail = currentPlatform == Platform.DOUYIN &&
+                        responseUrl.contains("/aweme/v1/web/aweme/detail", ignoreCase = true)
+                    if (isDouyinDetail) {
+                        val dedicated = com.linksaver.app.domain.DouyinMediaExtractor.fromPayload(body, finalPageUrl)
+                        if (dedicated.isNotEmpty()) {
+                            dedicated.forEach(::addCandidate)
+                            statusText.text = "已从抖音作品详情数据中提取播放资源，准备自动下载…"
+                            finishWithResults("已从抖音作品数据提取播放媒体源")
+                            return@runCatching
+                        } else {
+                            errors += "抖音作品详情响应中没有可用的渐进式播放地址"
+                        }
+                    } else {
+                        CandidateExtractor.fromPayload(body, finalPageUrl).forEach(::addCandidate)
+                    }
                     statusText.text = "已检查${currentPlatform?.label}公开数据，整理媒体候选中…"
                 }
                 "snapshot" -> {
@@ -343,10 +337,17 @@ class GuestWebResolverActivity : ComponentActivity() {
                         put("jsonLd", msg.optJSONArray("jsonLd") ?: JSONArray())
                         put("resources", msg.optJSONArray("resources") ?: JSONArray())
                     }
-                    CandidateExtractor.fromPayload(payload.toString(), msg.optString("url").takeIf { it.isNotBlank() }).forEach(::addCandidate)
                     val page = msg.optString("url")
+                    val pageReferer = page.takeIf { it.isNotBlank() } ?: finalPageUrl
+                    if (currentPlatform == Platform.DOUYIN) {
+                        val dedicated = com.linksaver.app.domain.DouyinMediaExtractor.fromPayload(payload.toString(), pageReferer)
+                        if (dedicated.isNotEmpty()) dedicated.forEach(::addCandidate)
+                        else CandidateExtractor.fromPayload(payload.toString(), pageReferer).forEach(::addCandidate)
+                    } else {
+                        CandidateExtractor.fromPayload(payload.toString(), pageReferer).forEach(::addCandidate)
+                    }
                     if (page.isNotBlank()) finalPageUrl = page
-                    statusText.text = "页面检查中：发现 ${candidates.size} 个媒体候选…"
+                    statusText.text = "后台检查中：发现 ${candidates.size} 个媒体候选…"
                 }
             }
         }.onFailure { errors += "页面数据解析失败：${it.message}" }
@@ -386,6 +387,7 @@ class GuestWebResolverActivity : ComponentActivity() {
         setResult(if (ordered.isNotEmpty()) Activity.RESULT_OK else Activity.RESULT_CANCELED, data)
         runCatching { webView.stopLoading(); webView.loadUrl("about:blank"); webView.destroy() }
         finish()
+        overridePendingTransition(0, 0)
     }
 
     override fun onDestroy() {
