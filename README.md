@@ -5,7 +5,7 @@ LinkSaver is an Android wrapper around HelloTik's own parsing page. The native a
 ## What works in this source project
 
 - Android share-sheet integration (`ACTION_SEND` / `text/plain`) and manual paste of full share text.
-- URL recognition for Douyin, Xiaohongshu, Bilibili, Weibo and Kuaishou, with route selection for HelloTik's corresponding pages where available.
+- URL recognition for Douyin, Xiaohongshu, Bilibili, Weibo and Kuaishou. Dedicated HelloTik page routes are currently used only for Douyin, Rednote and Kuaishou; Bilibili and Weibo fall back to HelloTik's general page.
 - An in-app, visible Android WebView loads the real HelloTik page. The share URL is prefilled where the page input is discoverable; the user performs the site's normal parse action.
 - After the user manually presses HelloTik's Parse button, LinkSaver observes the page's same-origin `/api/parse` fetch/XHR response and extracts HTTPS entries from the community-documented `videos`, `video_fullinfo` and `pics` result groups. The app does not issue that request itself, invent a ticket, simulate anti-bot tokens, or bypass verification.
 - Extracted direct media URLs are displayed in a native download panel. Requests use the HelloTik root page as Referer and the active WebView User-Agent. Cookies are sent only when they belong to the actual media host.
