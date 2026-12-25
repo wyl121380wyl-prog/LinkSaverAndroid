@@ -48,7 +48,8 @@ object DouyinMediaExtractor {
                     val playAddr = rate.optJSONObject("play_addr")
                         ?: rate.optJSONObject("playAddr")
                     addAddress(
-                        urls = collectAddressUrls(playAddr) + collectDirectUrls(rate.opt("playApi") ?: rate.opt("play_api")),
+                        urls = collectDirectUrls(rate.opt("play_addr") ?: rate.opt("playAddr"))
+                            + collectDirectUrls(rate.opt("playApi") ?: rate.opt("play_api")),
                         source = "douyin.bit_rate.play_addr",
                         bitrate = bitrate,
                         width = rateWidth,
@@ -65,7 +66,7 @@ object DouyinMediaExtractor {
             // Base playback source is a fallback if the page does not expose variants.
             val baseAddress = video.optJSONObject("play_addr") ?: video.optJSONObject("playAddr")
             addAddress(
-                urls = collectAddressUrls(baseAddress)
+                urls = collectDirectUrls(video.opt("play_addr") ?: video.opt("playAddr"))
                     + collectDirectUrls(video.opt("playApi") ?: video.opt("play_api")),
                 source = "douyin.video.play_addr",
                 bitrate = video.optPositiveLong("bit_rate") ?: video.optPositiveLong("bitRate"),
@@ -95,16 +96,6 @@ object DouyinMediaExtractor {
         }
     }
 
-    private fun collectAddressUrls(address: JSONObject?): List<String> {
-        if (address == null) return emptyList()
-        val result = linkedSetOf<String>()
-        listOf("url_list", "urlList", "UrlList").forEach { key ->
-            collectDirectUrls(address.opt(key)).forEach(result::add)
-        }
-        address.optString("url").takeIf { it.isNotBlank() && it != "null" }?.let(result::add)
-        address.optString("uri").takeIf { it.isNotBlank() && it != "null" }?.let(result::add)
-        return result.filter(::isProgressiveHttpsVideo)
-    }
 
     private fun collectDirectUrls(value: Any?): List<String> {
         val result = linkedSetOf<String>()
