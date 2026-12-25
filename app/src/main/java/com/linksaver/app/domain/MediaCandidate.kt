@@ -109,6 +109,32 @@ object CandidateRanking {
     }
 }
 
+/**
+ * Selects one automatically downloadable candidate for the one-tap workflow.
+ * A Douyin /video/ page must never fall back to a poster/thumbnail image.
+ */
+object CandidateSelector {
+    fun bestForPage(
+        items: List<MediaCandidate>,
+        platform: Platform?,
+        pageUrl: String?
+    ): MediaCandidate? {
+        val eligible = items.filter {
+            it.watermark != WatermarkStatus.PLATFORM_MARKED_WATERMARKED
+        }
+        if (platform == Platform.DOUYIN && isDouyinVideoPage(pageUrl)) {
+            return CandidateRanking.rank(eligible.filter { it.kind == MediaKind.VIDEO }).firstOrNull()
+        }
+        return CandidateRanking.rank(eligible).firstOrNull()
+    }
+
+    private fun isDouyinVideoPage(pageUrl: String?): Boolean {
+        if (pageUrl.isNullOrBlank()) return false
+        val uri = runCatching { URI(pageUrl) }.getOrNull() ?: return false
+        return uri.path.orEmpty().matches(Regex("^/video/\\d+/?$"))
+    }
+}
+
 /** Parses only media URLs exposed in the page's normal public data/runtime state. */
 object CandidateExtractor {
     private val videoAddressKeys = setOf(
