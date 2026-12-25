@@ -19,6 +19,7 @@ enum class Platform(val label: String, val domains: Set<String>) {
 
 enum class MediaKind(val label: String, val mime: String, val extension: String) {
     VIDEO("视频", "video/mp4", ".mp4"),
+    AUDIO("音频", "audio/mpeg", ".mp3"),
     IMAGE("图片", "image/jpeg", ".jpg"),
     UNKNOWN("媒体", "application/octet-stream", ".bin")
 }
@@ -37,6 +38,7 @@ data class LinkAnalysis(
 object LinkAnalyzer {
     private val imageExt = setOf("jpg", "jpeg", "png", "webp", "gif", "avif", "bmp")
     private val videoExt = setOf("mp4", "m4v", "mov", "webm", "mkv")
+    private val audioExt = setOf("mp3", "m4a", "aac", "ogg", "opus", "wav", "flac")
 
     fun extractUrl(text: String): String? {
         val match = Regex("(?:https?://|www\\.)[^\\s<>\\\"'“”‘’]+", RegexOption.IGNORE_CASE)
@@ -65,6 +67,7 @@ object LinkAnalyzer {
         val kind = when (ext) {
             in imageExt -> MediaKind.IMAGE
             in videoExt -> MediaKind.VIDEO
+            in audioExt -> MediaKind.AUDIO
             else -> MediaKind.UNKNOWN
         }
         if (scheme != "https") return LinkAnalysis(raw, uri.toASCIIString(), platform, kind, LinkType.INVALID, "为保护下载安全，首版只接受 HTTPS 链接。")
