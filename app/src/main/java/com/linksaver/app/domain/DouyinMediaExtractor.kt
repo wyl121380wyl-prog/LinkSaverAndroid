@@ -108,39 +108,69 @@ object DouyinMediaExtractor {
                         ?: rate.optNonBlankString("codec_type")
                         ?: codec
                     val rateWatermark = watermarkOf(rate) ?: inheritedWatermark
-                    val playAddr = rate.optJSONObject("play_addr")
-                        ?: rate.optJSONObject("playAddr")
+                    // Douyin and page bridges expose the same playback variant under
+                    // several field names. Some SSR payloads use playAddr: [{src: URL}],
+                    // while API payloads commonly use play_addr: {url_list: [...]}.
+                    val playbackFields = listOf(
+                        "play_addr" to rate.opt("play_addr"),
+                        "playAddr" to rate.opt("playAddr"),
+                        "play_addr_h264" to rate.opt("play_addr_h264"),
+                        "play_addr_bytevc1" to rate.opt("play_addr_bytevc1"),
+                        "play_addr_lowbr" to rate.opt("play_addr_lowbr"),
+                        "play_addr_265" to rate.opt("play_addr_265"),
+                        "play_addr_264" to rate.opt("play_addr_264"),
+                        "playApi" to rate.opt("playApi"),
+                        "play_api" to rate.opt("play_api")
+                    )
+                    playbackFields.forEach { (field, value) ->
+                        val urls = collectDirectUrls(value)
+                        if (urls.isNotEmpty()) {
+                            addAddress(
+                                urls = urls,
+                                source = "douyin.bit_rate.$field",
+                                bitrate = bitrate,
+                                width = rateWidth,
+                                height = rateHeight,
+                                codec = rateCodec,
+                                audio = rateAudio,
+                                watermark = rateWatermark,
+                                referer = referer,
+                                output = output
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Base playback fields are a fallback if the page does not expose variants.
+            val basePlaybackFields = listOf(
+                "play_addr" to video.opt("play_addr"),
+                "playAddr" to video.opt("playAddr"),
+                "play_addr_h264" to video.opt("play_addr_h264"),
+                "play_addr_bytevc1" to video.opt("play_addr_bytevc1"),
+                "play_addr_lowbr" to video.opt("play_addr_lowbr"),
+                "play_addr_265" to video.opt("play_addr_265"),
+                "play_addr_264" to video.opt("play_addr_264"),
+                "playApi" to video.opt("playApi"),
+                "play_api" to video.opt("play_api")
+            )
+            basePlaybackFields.forEach { (field, value) ->
+                val urls = collectDirectUrls(value)
+                if (urls.isNotEmpty()) {
                     addAddress(
-                        urls = collectDirectUrls(rate.opt("play_addr") ?: rate.opt("playAddr"))
-                            + collectDirectUrls(rate.opt("playApi") ?: rate.opt("play_api")),
-                        source = "douyin.bit_rate.play_addr",
-                        bitrate = bitrate,
-                        width = rateWidth,
-                        height = rateHeight,
-                        codec = rateCodec,
-                        audio = rateAudio,
-                        watermark = rateWatermark,
+                        urls = urls,
+                        source = "douyin.video.$field",
+                        bitrate = video.optPositiveLong("bit_rate") ?: video.optPositiveLong("bitRate"),
+                        width = width,
+                        height = height,
+                        codec = codec,
+                        audio = audio,
+                        watermark = inheritedWatermark,
                         referer = referer,
                         output = output
                     )
                 }
             }
-
-            // Base playback source is a fallback if the page does not expose variants.
-            val baseAddress = video.optJSONObject("play_addr") ?: video.optJSONObject("playAddr")
-            addAddress(
-                urls = collectDirectUrls(video.opt("play_addr") ?: video.opt("playAddr"))
-                    + collectDirectUrls(video.opt("playApi") ?: video.opt("play_api")),
-                source = "douyin.video.play_addr",
-                bitrate = video.optPositiveLong("bit_rate") ?: video.optPositiveLong("bitRate"),
-                width = width,
-                height = height,
-                codec = codec,
-                audio = audio,
-                watermark = inheritedWatermark,
-                referer = referer,
-                output = output
-            )
         }
 
         return CandidateRanking.rank(output.distinctBy { it.url })
@@ -175,7 +205,7 @@ object DouyinMediaExtractor {
                 is String -> if (node.startsWith("https://", true) && isProgressiveHttpsVideo(node)) result += node
                 is JSONArray -> for (i in 0 until node.length()) visit(node.opt(i), depth + 1)
                 is JSONObject -> {
-                    listOf("url_list", "urlList", "UrlList", "url", "uri").forEach { key ->
+                    listOf("url_list", "urlList", "UrlList", "url", "uri", "src", "source").forEach { key ->
                         if (node.has(key)) visit(node.opt(key), depth + 1)
                     }
                 }
