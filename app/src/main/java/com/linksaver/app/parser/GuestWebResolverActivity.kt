@@ -24,6 +24,7 @@ import androidx.activity.ComponentActivity
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.linksaver.app.domain.CandidateExtractor
+import com.linksaver.app.domain.DouyinMediaExtractor
 import com.linksaver.app.domain.MediaCandidate
 import com.linksaver.app.domain.Platform
 import org.json.JSONArray
