@@ -247,8 +247,16 @@ private fun LinkSaverApp(sharedText: String) {
                         }
                     },
                     onDownload = { candidate ->
-                        runCatching { downloads.enqueue(candidate) }
-                            .onSuccess { status = "已加入系统下载队列。文件会保存到手机的 ${if (candidate.kind == MediaKind.IMAGE) "Pictures" else "Movies"}/LinkSaver。" }
+                        runCatching { downloads.enqueue(candidate, resultPageUrl.ifBlank { candidate.referer }) }
+                            .onSuccess {
+                                val folder = when (candidate.kind) {
+                                    MediaKind.IMAGE -> "Pictures"
+                                    MediaKind.AUDIO -> "Music"
+                                    else -> "Movies"
+                                }
+                                status = "已加入下载队列：$folder/LinkSaver。可在「下载」页查看进度。"
+                                tasks = downloads.tasks()
+                            }
                             .onFailure { status = "下载任务创建失败：${it.message}" }
                     }
                 )
@@ -413,7 +421,7 @@ private fun CandidateCard(
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                 Text("$typeLabel · $qualityLabel", color = Ink, fontWeight = FontWeight.Bold)
-                Text(if (candidate.kind == MediaKind.IMAGE) candidate.fileExtension.uppercase() else candidate.resolutionLabel, color = Forest, fontWeight = FontWeight.Bold)
+                Text(if (candidate.kind == MediaKind.VIDEO) candidate.resolutionLabel else candidate.fileExtension.uppercase(), color = Forest, fontWeight = FontWeight.Bold)
             }
             Text(candidate.detailLabel, color = Muted, fontSize = 11.sp)
             if (candidate.hasAudio == false && candidate.kind == MediaKind.VIDEO) {
@@ -486,7 +494,7 @@ private fun SettingsScreen() {
                 Text("解析器使用新的临时访客页面，不要求输入平台账号密码，不导入用户账号 Cookie。", color = Muted, fontSize = 12.sp)
                 Divider()
                 Text("平台支持", fontWeight = FontWeight.Bold, color = Ink)
-                Text("抖音使用专用作品详情媒体字段提取；其他平台目前仍使用公开页面候选提取。平台页面结构变化可能影响成功率，尚需逐平台真机验证。", color = Muted, fontSize = 12.sp)
+                Text("抖音使用专用作品详情媒体字段提取，结果会展示实际返回的多档视频源和公开音轨；其他平台目前仍使用公开页面候选提取，尚需逐平台真机验证。", color = Muted, fontSize = 12.sp)
                 Divider()
                 Text("水印与使用权", fontWeight = FontWeight.Bold, color = Ink)
                 Text("只选择平台正常公开提供且允许下载的资源。水印状态未知时如实显示；不擦除、裁切或覆盖其他创作者的署名。需要无水印原片时，请使用创作者提供或授权的原始文件。", color = Muted, fontSize = 12.sp)
