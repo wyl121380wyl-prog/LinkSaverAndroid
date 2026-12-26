@@ -36,7 +36,10 @@ jobs:
           test -f app/src/main/java/com/linksaver/app/domain/LinkAnalyzer.kt
           test -f app/src/main/java/com/linksaver/app/domain/MediaCandidate.kt
           test -f app/src/main/java/com/linksaver/app/download/DownloadRepository.kt
-          test -f app/src/main/java/com/linksaver/app/parser/GuestWebResolverActivity.kt
+          test -f app/src/main/java/com/linksaver/app/parser/DouyinNativeParser.kt
+          test -f app/src/test/java/com/linksaver/app/parser/DouyinNativeParserTest.kt
+          ! grep -q 'GuestWebResolverActivity' app/src/main/AndroidManifest.xml
+          ! grep -q 'GuestWebResolverActivity' app/src/main/java/com/linksaver/app/MainActivity.kt
           test -f app/src/test/java/com/linksaver/app/domain/CandidateRankingTest.kt
           test -f app/src/test/java/com/linksaver/app/domain/LinkAnalyzerTest.kt
           rm -rf .upload_parts
