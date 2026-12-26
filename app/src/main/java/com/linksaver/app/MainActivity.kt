@@ -59,7 +59,6 @@ import com.linksaver.app.domain.MediaKind
 import com.linksaver.app.domain.WatermarkStatus
 import com.linksaver.app.download.DownloadRepository
 import com.linksaver.app.parser.HelloTikWebActivity
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -205,7 +204,7 @@ private fun LinkSaverApp(sharedText: String) {
                                 resultAuthor = ""
                                 resultCoverUrl = ""
                                 resultDurationMs = -1L
-                                            status = "已识别直链。请选择下载。"
+                                status = "已识别直链。请选择下载。"
                             }
                             LinkType.PLATFORM_SHARE -> {
                                 candidates = emptyList()
@@ -225,8 +224,8 @@ private fun LinkSaverApp(sharedText: String) {
                                             resultDurationMs = result.durationMs
                                             candidates = result.candidates
                                             status = result.message +
-                                                "\\n作品 ID：" + result.awemeId +
-                                                "\\n详情来源：api.amemv.com"
+                                                "\n作品 ID：" + result.awemeId +
+                                                "\n详情来源：api.amemv.com"
                                         } catch (error: Exception) {
                                             candidates = emptyList()
                                             status = error.message ?: "抖音公开接口解析失败；没有打开访客页面。"
