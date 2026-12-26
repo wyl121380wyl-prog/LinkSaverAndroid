@@ -58,6 +58,7 @@ import com.linksaver.app.domain.MediaCandidate
 import com.linksaver.app.domain.MediaKind
 import com.linksaver.app.domain.WatermarkStatus
 import com.linksaver.app.download.DownloadRepository
+import com.linksaver.app.parser.DouyinNativeParser
 import com.linksaver.app.parser.HelloTikWebActivity
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -499,7 +500,7 @@ private fun SettingsScreen() {
         Text("设置与说明", color = Ink, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
         Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
             Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("LinkSaver Android 1.1.1 实验版", fontWeight = FontWeight.Bold, color = Ink)
+                Text("LinkSaver Android 1.2.0 实验版", fontWeight = FontWeight.Bold, color = Ink)
                 Text("抖音解析已改为 Android 原生 HTTPS 请求：展开分享短链，调用公开作品详情接口，提取并探测媒体地址，结果直接显示在 LinkSaver。本流程不启动 WebView、不打开抖音访客页，也不跳转 HelloTik。其他平台仍是实验性入口。", color = Muted, fontSize = 12.sp)
                 Divider()
                 Text("隐私", fontWeight = FontWeight.Bold, color = Ink)
