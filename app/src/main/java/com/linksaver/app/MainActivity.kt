@@ -1,6 +1,5 @@
 package com.linksaver.app
 
-import android.app.Activity
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
@@ -9,8 +8,6 @@ import android.os.Build
 import android.content.pm.PackageManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,6 +39,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -60,11 +58,10 @@ import com.linksaver.app.domain.MediaCandidate
 import com.linksaver.app.domain.MediaKind
 import com.linksaver.app.domain.WatermarkStatus
 import com.linksaver.app.download.DownloadRepository
-import com.linksaver.app.parser.GuestWebResolverActivity
 import com.linksaver.app.parser.HelloTikWebActivity
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import org.json.JSONArray
-import org.json.JSONObject
+import kotlinx.coroutines.launch
 
 private val Forest = Color(0xFF148B6D)
 private val Ink = Color(0xFF20332E)
@@ -124,53 +121,10 @@ private fun LinkSaverApp(sharedText: String) {
     var resultAuthor by rememberSaveable { mutableStateOf("") }
     var resultCoverUrl by rememberSaveable { mutableStateOf("") }
     var resultDurationMs by rememberSaveable { mutableStateOf(-1L) }
-    var resultPageUrl by rememberSaveable { mutableStateOf("") }
     var activeTab by rememberSaveable { mutableStateOf(0) }
     var tasks by remember { mutableStateOf(downloads.tasks()) }
-
-    val douyinResolverLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        val data = result.data
-        val rawCandidates = data?.getStringExtra(GuestWebResolverActivity.EXTRA_CANDIDATES_JSON).orEmpty()
-        val parsedCandidates = runCatching {
-            val array = JSONArray(rawCandidates)
-            (0 until array.length()).mapNotNull { index ->
-                MediaCandidate.fromJson(array.optJSONObject(index) ?: JSONObject())
-            }
-        }.getOrDefault(emptyList())
-
-        resultTitle = data?.getStringExtra(GuestWebResolverActivity.EXTRA_TITLE).orEmpty()
-        resultAuthor = data?.getStringExtra(GuestWebResolverActivity.EXTRA_AUTHOR).orEmpty()
-        resultCoverUrl = data?.getStringExtra(GuestWebResolverActivity.EXTRA_COVER_URL).orEmpty()
-        resultDurationMs = data?.getLongExtra(GuestWebResolverActivity.EXTRA_DURATION_MS, -1L) ?: -1L
-        resultPageUrl = data?.getStringExtra(GuestWebResolverActivity.EXTRA_PAGE_URL).orEmpty()
-
-        val baseMessage = data?.getStringExtra(GuestWebResolverActivity.EXTRA_MESSAGE)
-            ?: data?.getStringExtra(GuestWebResolverActivity.EXTRA_ERROR)
-            ?: "抖音解析未返回结果。"
-        val diagnostics = runCatching {
-            JSONObject(data?.getStringExtra(GuestWebResolverActivity.EXTRA_DIAGNOSTICS).orEmpty())
-        }.getOrNull()
-        val diagnosticSummary = diagnostics?.let {
-            val header = "诊断：JSON ${it.optInt("jsonResponses")}、详情响应 ${it.optInt("detailResponses")}、候选 ${it.optInt("rawVideoCandidates")}、通过探测 ${it.optInt("probePassed")}、失败 ${it.optInt("probeFailed")}。"
-            val watermark = "水印分类：明确无水印 ${it.optInt("watermarkClear")}、未知 ${it.optInt("watermarkUnknown")}、标记有水印 ${it.optInt("watermarkMarked")}。"
-            val summary = it.optJSONArray("candidateSummary")
-            val details = buildList {
-                if (summary != null) {
-                    for (index in 0 until minOf(summary.length(), 8)) {
-                        val item = summary.optJSONObject(index) ?: continue
-                        add("${item.optString("source")} · ${item.optString("watermark")} · ${item.optString("resolution")} · ${item.optString("host")}")
-                    }
-                }
-            }
-            (listOf(header, watermark) + details).joinToString("\n")
-        }.orEmpty()
-        val errors = data?.getStringExtra(GuestWebResolverActivity.EXTRA_ERRORS).orEmpty()
-
-        candidates = if (result.resultCode == Activity.RESULT_OK) parsedCandidates else emptyList()
-        status = listOf(baseMessage, diagnosticSummary, errors).filter { it.isNotBlank() }.joinToString("\n")
-    }
+    var isParsing by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
     LaunchedEffect(sharedText) {
         if (sharedText.isNotBlank()) {
@@ -224,6 +178,7 @@ private fun LinkSaverApp(sharedText: String) {
                     onInput = { input = it },
                     status = status,
                     candidates = candidates,
+                    isParsing = isParsing,
                     resultTitle = resultTitle,
                     resultAuthor = resultAuthor,
                     resultCoverUrl = resultCoverUrl,
@@ -250,8 +205,7 @@ private fun LinkSaverApp(sharedText: String) {
                                 resultAuthor = ""
                                 resultCoverUrl = ""
                                 resultDurationMs = -1L
-                                resultPageUrl = ""
-                                status = "已识别直链。请选择下载。"
+                                            status = "已识别直链。请选择下载。"
                             }
                             LinkType.PLATFORM_SHARE -> {
                                 candidates = emptyList()
@@ -259,13 +213,27 @@ private fun LinkSaverApp(sharedText: String) {
                                 resultAuthor = ""
                                 resultCoverUrl = ""
                                 resultDurationMs = -1L
-                                resultPageUrl = ""
                                 if (analysis.platform?.name == "DOUYIN") {
-                                    status = "正在访问抖音公开作品页，捕获详情数据并验证视频源（不经过 HelloTik）。"
-                                    douyinResolverLauncher.launch(
-                                        Intent(context, GuestWebResolverActivity::class.java)
-                                            .putExtra(GuestWebResolverActivity.EXTRA_SHARE_TEXT, input)
-                                    )
+                                    isParsing = true
+                                    status = "正在通过抖音公开详情接口解析作品，不打开抖音访客页面…"
+                                    scope.launch {
+                                        try {
+                                            val result = DouyinNativeParser.parse(input)
+                                            resultTitle = result.title
+                                            resultAuthor = result.author
+                                            resultCoverUrl = result.coverUrl
+                                            resultDurationMs = result.durationMs
+                                            candidates = result.candidates
+                                            status = result.message +
+                                                "\\n作品 ID：" + result.awemeId +
+                                                "\\n详情来源：api.amemv.com"
+                                        } catch (error: Exception) {
+                                            candidates = emptyList()
+                                            status = error.message ?: "抖音公开接口解析失败；没有打开访客页面。"
+                                        } finally {
+                                            isParsing = false
+                                        }
+                                    }
                                 } else {
                                     status = "正在打开第三方平台解析页面…"
                                     context.startActivity(
@@ -309,6 +277,7 @@ private fun HomeScreen(
     onInput: (String) -> Unit,
     status: String,
     candidates: List<MediaCandidate>,
+    isParsing: Boolean,
     resultTitle: String,
     resultAuthor: String,
     resultCoverUrl: String,
@@ -330,7 +299,7 @@ private fun HomeScreen(
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text("SMART MEDIA SAVER", color = Color(0xFFB7E9D7), fontSize = 10.sp, fontWeight = FontWeight.Bold)
                     Text("保存喜欢的视频与图片", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 23.sp)
-                    Text("粘贴分享文案，点击解析，查看作品信息、清晰度与音频选项。", color = Color(0xFFD8EEE5), fontSize = 12.sp)
+                    Text("粘贴分享文案，点击解析；抖音结果直接在本页展示，无需打开访客网页。", color = Color(0xFFD8EEE5), fontSize = 12.sp)
                     OutlinedTextField(
                         value = input,
                         onValueChange = onInput,
@@ -342,7 +311,7 @@ private fun HomeScreen(
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = onPaste, modifier = Modifier.weight(1f)) { Text("粘贴链接") }
-                        Button(onClick = onParse, modifier = Modifier.weight(1.2f)) { Text("识别并解析") }
+                        Button(onClick = onParse, enabled = !isParsing, modifier = Modifier.weight(1.2f)) { Text(if (isParsing) "解析中…" else "识别并解析") }
                     }
                 }
             }
@@ -365,7 +334,7 @@ private fun HomeScreen(
                         }
                     }
                 }
-                Text("通过分享或粘贴进入各平台公开页面，尝试读取页面正常公开返回的媒体信息。各平台页面结构和可访问范围不同，解析结果以实际返回为准。", color = Muted, fontSize = 10.sp)
+                Text("抖音使用原生 HTTPS 请求读取公开作品详情，其他平台仍使用实验性解析入口。各平台公开接口可能受地区、作品权限或平台调整影响。", color = Muted, fontSize = 10.sp)
             }
         }
         if (candidates.isNotEmpty()) {
@@ -532,13 +501,13 @@ private fun SettingsScreen() {
         Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
             Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("LinkSaver Android 1.1.1 实验版", fontWeight = FontWeight.Bold, color = Ink)
-                Text("抖音解析已改为访问抖音自己的公开作品页，捕获页面正常请求返回的作品详情数据，再提取并探测视频候选地址；不再跳转 HelloTik。其他平台仍是实验性入口，尚未完成原生解析。", color = Muted, fontSize = 12.sp)
+                Text("抖音解析已改为 Android 原生 HTTPS 请求：展开分享短链，调用公开作品详情接口，提取并探测媒体地址，结果直接显示在 LinkSaver。本流程不启动 WebView、不打开抖音访客页，也不跳转 HelloTik。其他平台仍是实验性入口。", color = Muted, fontSize = 12.sp)
                 Divider()
                 Text("隐私", fontWeight = FontWeight.Bold, color = Ink)
-                Text("抖音解析当前使用未登录公开页面会话，不导入其他 APP 的登录 Cookie；不会伪造签名、绕过验证码或访问受限作品。页面请求由抖音自己完成，媒体地址会先做 Range 响应检查。", color = Muted, fontSize = 12.sp)
+                Text("抖音解析直接请求公开详情接口，不导入抖音登录 Cookie，不伪造签名、不绕过验证码或访问受限作品。接口不可用时会在本页显示失败原因，不会回退到访客网页。", color = Muted, fontSize = 12.sp)
                 Divider()
                 Text("平台支持", fontWeight = FontWeight.Bold, color = Ink)
-                Text("当前实验重点是抖音单条公开视频：作品页数据捕获、bit_rate 多画质候选提取、真实媒体响应探测。小红书、B站、微博和快手暂未完成同等级原生解析。", color = Muted, fontSize = 12.sp)
+                Text("当前实验重点是抖音单条公开视频：短链展开、公开详情请求、bit_rate 多画质提取和媒体响应检查。小红书、B站、微博和快手暂未完成同等级原生解析。", color = Muted, fontSize = 12.sp)
                 Divider()
                 Text("水印与使用权", fontWeight = FontWeight.Bold, color = Ink)
                 Text("只选择平台正常公开提供且允许下载的资源。水印状态未知时如实显示；不擦除、裁切或覆盖其他创作者的署名。需要无水印原片时，请使用创作者提供或授权的原始文件。", color = Muted, fontSize = 12.sp)
