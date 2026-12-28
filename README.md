@@ -84,3 +84,11 @@ Version 1.3.2 checks the repository's latest stable GitHub Release when the app 
 - On Android 10 and later, video, image, and audio files are published to the matching MediaStore collection under a LinkSaver folder. On older Android versions, files are stored in LinkSaver's app-specific Download folder.
 - Kept Android's system package installer for app updates; system confirmation is required for installing APK updates.
 - Refreshed the adaptive launcher icon and increased input/placeholder/button text contrast.
+
+
+## 1.3.4 changes
+
+- Adopted a blue-to-violet LN link/download identity generated for LinkSaver; removed the previous whale mark.
+- Added a frosted-glass header, floating navigation bar, and glass-style paste/parse actions.
+- Added native Bilibili video parsing through public view/playurl endpoints with WBI signing, plus image extraction for Bilibili opus/dynamic posts.
+- Bilibili video output uses a single-file MP4 URL when the public endpoint provides one. Only API-exposed qualities are offered; login/会员-only or multi-segment streams are not bypassed or misrepresented as complete files.

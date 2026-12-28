@@ -11,10 +11,16 @@ import android.os.Build
 import android.content.pm.PackageManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -49,20 +55,24 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.linksaver.app.domain.LinkAnalyzer
 import com.linksaver.app.domain.LinkType
 import com.linksaver.app.domain.MediaCandidate
 import com.linksaver.app.domain.MediaKind
+import com.linksaver.app.domain.Platform
 import com.linksaver.app.domain.WatermarkStatus
 import com.linksaver.app.download.DownloadRepository
+import com.linksaver.app.parser.BilibiliNativeParser
 import com.linksaver.app.parser.DouyinNativeParser
 import com.linksaver.app.parser.HelloTikWebActivity
 import com.linksaver.app.update.AppReleaseInfo
@@ -72,10 +82,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 
-private val Forest = Color(0xFF148B6D)
-private val Ink = Color(0xFF20332E)
-private val Muted = Color(0xFF75847E)
-private val Page = Color(0xFFF5F7F6)
+private val Forest = Color(0xFF3978F6)
+private val Ink = Color(0xFF1D2745)
+private val Muted = Color(0xFF65718D)
+private val Page = Color(0xFFF0F4FF)
+private val GlassPurple = Color(0xFF7062E9)
+private val GlassBlue = Color(0xFF2D80F5)
 
 class MainActivity : ComponentActivity() {
     private var sharedText by mutableStateOf("")
@@ -271,32 +283,19 @@ private fun LinkSaverApp(sharedText: String) {
 
     Scaffold(
         containerColor = Page,
-        topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text("LinkSaver", color = Ink, fontWeight = FontWeight.ExtraBold, fontSize = 22.sp)
-                        Text("链接媒体保存", color = Muted, fontSize = 11.sp)
-                    }
-                }
-            )
-        },
+        topBar = { GlassHeader() },
         bottomBar = {
-            NavigationBar(containerColor = Color.White) {
-                val labels = listOf("首页", "下载", "媒体库", "设置")
-                val icons = listOf("⌂", "↓", "▧", "⚙")
-                labels.forEachIndexed { index, label ->
-                    NavigationBarItem(
-                        selected = activeTab == index,
-                        onClick = { activeTab = index },
-                        icon = { Text(icons[index], fontSize = 20.sp) },
-                        label = { Text(label, fontSize = 11.sp) }
-                    )
-                }
-            }
+            GlassBottomBar(
+                selected = activeTab,
+                onSelected = { activeTab = it }
+            )
         }
     ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding)) {
+        Box(
+            Modifier.fillMaxSize()
+                .background(Brush.verticalGradient(listOf(Page, Color(0xFFE9F1FF), Color(0xFFF4F0FF))))
+                .padding(padding)
+        ) {
             when (activeTab) {
                 0 -> HomeScreen(
                     input = input,
@@ -338,7 +337,26 @@ private fun LinkSaverApp(sharedText: String) {
                                 resultAuthor = ""
                                 resultCoverUrl = ""
                                 resultDurationMs = -1L
-                                if (analysis.platform?.name == "DOUYIN") {
+                                if (analysis.platform == Platform.BILIBILI) {
+                                    isParsing = true
+                                    status = "正在通过哔哩哔哩公开接口解析视频或图文动态…"
+                                    scope.launch {
+                                        try {
+                                            val result = BilibiliNativeParser.parse(input)
+                                            resultTitle = result.title
+                                            resultAuthor = result.author
+                                            resultCoverUrl = result.coverUrl
+                                            resultDurationMs = result.durationMs
+                                            candidates = result.candidates
+                                            status = result.message + "\n详情来源：" + result.source
+                                        } catch (error: Exception) {
+                                            candidates = emptyList()
+                                            status = error.message ?: "哔哩哔哩原生解析失败。"
+                                        } finally {
+                                            isParsing = false
+                                        }
+                                    }
+                                } else if (analysis.platform?.name == "DOUYIN") {
                                     isParsing = true
                                     status = "正在通过抖音公开详情接口解析作品，不打开抖音访客页面…"
                                     scope.launch {
@@ -351,10 +369,10 @@ private fun LinkSaverApp(sharedText: String) {
                                             candidates = result.candidates
                                             status = result.message +
                                                 "\n作品 ID：" + result.awemeId +
-                                                "\n详情来源：api.amemv.com"
+                                                "\n详情来源：" + result.detailEndpoint
                                         } catch (error: Exception) {
                                             candidates = emptyList()
-                                            status = error.message ?: "抖音公开接口解析失败；没有打开访客页面。"
+                                            status = error.message ?: "抖音公开接口解析失败；没有打开抖音访客页面。"
                                         } finally {
                                             isParsing = false
                                         }
@@ -452,6 +470,130 @@ private fun LinkSaverApp(sharedText: String) {
 
 }
 
+
+@Composable
+private fun GlassHeader() {
+    val shape = RoundedCornerShape(24.dp)
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 7.dp),
+        shape = shape,
+        color = Color.White.copy(alpha = 0.62f),
+        border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.92f)),
+        shadowElevation = 12.dp
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier.size(42.dp).clip(RoundedCornerShape(14.dp))
+                    .background(Brush.linearGradient(listOf(GlassPurple, GlassBlue))),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("LN", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
+            }
+            Spacer(Modifier.width(11.dp))
+            Column {
+                Text("LinkSaver", color = Ink, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp)
+                Text("一键解析 · 轻松下载", color = Muted, fontSize = 11.sp)
+            }
+            Spacer(Modifier.weight(1f))
+            Text("✧", color = GlassBlue, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+private fun GlassBottomBar(selected: Int, onSelected: (Int) -> Unit) {
+    val labels = listOf("首页", "下载", "媒体库", "设置")
+    val symbols = listOf("⌂", "↓", "▧", "⚙")
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 17.dp, vertical = 8.dp),
+        shape = RoundedCornerShape(28.dp),
+        color = Color.White.copy(alpha = 0.58f),
+        border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.96f)),
+        shadowElevation = 17.dp
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            labels.forEachIndexed { index, label ->
+                val isSelected = selected == index
+                Column(
+                    modifier = Modifier.weight(1f).height(57.dp)
+                        .clip(RoundedCornerShape(21.dp))
+                        .background(
+                            if (isSelected) Brush.verticalGradient(
+                                listOf(Color(0xFFDFE9FF).copy(alpha = 0.90f), Color(0xFFDCE2FF).copy(alpha = 0.72f))
+                            ) else Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent))
+                        )
+                        .clickable { onSelected(index) },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Text(
+                        symbols[index],
+                        color = if (isSelected) GlassBlue else Color(0xFF64708C),
+                        fontSize = 21.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        label,
+                        color = if (isSelected) Color(0xFF315FC4) else Color(0xFF68738D),
+                        fontSize = 10.sp,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GlassActionButton(
+    text: String,
+    symbol: String,
+    primary: Boolean,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val shape = RoundedCornerShape(18.dp)
+    val brush = if (primary) {
+        Brush.linearGradient(listOf(GlassPurple, GlassBlue, Color(0xFF42B9F5)))
+    } else {
+        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.84f), Color(0xFFEAF1FF).copy(alpha = 0.72f)))
+    }
+    Box(
+        modifier = modifier.height(54.dp)
+            .shadow(if (primary) 8.dp else 4.dp, shape)
+            .clip(shape)
+            .background(brush)
+            .border(
+                androidx.compose.foundation.BorderStroke(
+                    1.dp,
+                    if (primary) Color.White.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.98f)
+                ),
+                shape
+            )
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 8.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+            Text(symbol, color = if (primary) Color.White else Color(0xFF4165B5), fontSize = 20.sp)
+            Spacer(Modifier.width(7.dp))
+            Text(
+                text,
+                color = if (primary) Color.White else Color(0xFF24365B),
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+    }
+}
+
 @Composable
 private fun HomeScreen(
     input: String,
@@ -474,13 +616,23 @@ private fun HomeScreen(
     ) {
         item {
             Card(
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF164B40)),
-                shape = RoundedCornerShape(22.dp)
+                colors = CardDefaults.cardColors(containerColor = Color.White.copy(alpha = 0.58f)),
+                shape = RoundedCornerShape(24.dp)
             ) {
-                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("SMART MEDIA SAVER", color = Color(0xFFB7E9D7), fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                    Text("保存喜欢的视频与图片", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 23.sp)
-                    Text("粘贴分享文案，点击解析；抖音结果直接在本页展示，无需打开访客网页。", color = Color(0xFFD8EEE5), fontSize = 12.sp)
+                Column(
+                    Modifier.fillMaxWidth()
+                        .background(
+                            Brush.linearGradient(
+                                listOf(Color(0xFF5E66CF).copy(alpha = 0.92f), Color(0xFF397FDC).copy(alpha = 0.88f))
+                            ),
+                            RoundedCornerShape(24.dp)
+                        )
+                        .padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text("SMART LINK MEDIA", color = Color(0xFFDCE8FF), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Text("一键解析，轻松保存", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 23.sp)
+                    Text("粘贴分享文案，或从其他应用分享链接；抖音和哔哩哔哩结果直接在本页展示。", color = Color(0xFFF0F4FF), fontSize = 12.sp)
                     OutlinedTextField(
                         value = input,
                         onValueChange = onInput,
@@ -490,34 +642,38 @@ private fun HomeScreen(
                         placeholder = {
                             Text(
                                 "粘贴抖音、小红书、B站等平台分享文案或媒体直链…",
-                                color = Color(0xFF64736E),
+                                color = Color(0xFF65718D),
                                 fontSize = 13.sp
                             )
                         },
                         shape = RoundedCornerShape(14.dp),
                         colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = Color(0xFF172923),
-                            unfocusedTextColor = Color(0xFF172923),
-                            focusedPlaceholderColor = Color(0xFF64736E),
-                            unfocusedPlaceholderColor = Color(0xFF64736E),
+                            focusedTextColor = Color(0xFF1D2745),
+                            unfocusedTextColor = Color(0xFF1D2745),
+                            focusedPlaceholderColor = Color(0xFF65718D),
+                            unfocusedPlaceholderColor = Color(0xFF65718D),
                             focusedBorderColor = Forest,
-                            unfocusedBorderColor = Color(0xFFB5C4BE),
+                            unfocusedBorderColor = Color(0xFFB8C7E5),
                             cursorColor = Forest
                         )
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
-                            onClick = onPaste,
+                    Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                        GlassActionButton(
+                            text = "粘贴链接",
+                            symbol = "↧",
+                            primary = false,
+                            enabled = true,
                             modifier = Modifier.weight(1f),
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                containerColor = Color.White,
-                                contentColor = Color(0xFF173D32)
-                            ),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF9EB6AA))
-                        ) {
-                            Text("粘贴链接", fontWeight = FontWeight.SemiBold, color = Color(0xFF173D32))
-                        }
-                        Button(onClick = onParse, enabled = !isParsing, modifier = Modifier.weight(1.2f)) { Text(if (isParsing) "解析中…" else "识别并解析") }
+                            onClick = onPaste
+                        )
+                        GlassActionButton(
+                            text = if (isParsing) "解析中…" else "识别并解析",
+                            symbol = "⌕",
+                            primary = true,
+                            enabled = !isParsing,
+                            modifier = Modifier.weight(1.2f),
+                            onClick = onParse
+                        )
                     }
                 }
             }
@@ -540,7 +696,7 @@ private fun HomeScreen(
                         }
                     }
                 }
-                Text("抖音使用原生 HTTPS 请求读取公开作品详情，其他平台仍使用实验性解析入口。各平台公开接口可能受地区、作品权限或平台调整影响。", color = Muted, fontSize = 10.sp)
+                Text("抖音和哔哩哔哩使用原生公开接口解析；小红书、微博和快手目前仍使用实验性解析入口。公开资源会受登录状态、版权、地区及平台风控影响。", color = Muted, fontSize = 10.sp)
             }
         }
         if (candidates.isNotEmpty()) {
