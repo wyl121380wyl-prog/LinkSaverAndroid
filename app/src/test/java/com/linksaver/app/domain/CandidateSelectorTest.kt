@@ -51,7 +51,7 @@ class CandidateSelectorTest {
     }
 
     @Test
-    fun explicitlyWatermarkedCandidateIsNotSelected() {
+    fun explicitlyWatermarkedCandidateIsStillSelectableForDownload() {
         val candidate = MediaCandidate(
             "https://cdn.example.org/watermarked.mp4",
             MediaKind.VIDEO,
@@ -59,7 +59,8 @@ class CandidateSelectorTest {
             watermark = WatermarkStatus.PLATFORM_MARKED_WATERMARKED
         )
 
-        assertNull(
+        assertEquals(
+            candidate,
             CandidateSelector.bestForPage(
                 listOf(candidate),
                 Platform.DOUYIN,

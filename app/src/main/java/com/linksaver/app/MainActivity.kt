@@ -361,22 +361,21 @@ private fun HomeScreen(
             val videoItems = com.linksaver.app.domain.CandidateRanking.rank(candidates.filter { it.kind == MediaKind.VIDEO })
             val audioItems = com.linksaver.app.domain.CandidateRanking.rank(candidates.filter { it.kind == MediaKind.AUDIO })
             val imageItems = com.linksaver.app.domain.CandidateRanking.rank(candidates.filter { it.kind == MediaKind.IMAGE })
-            val eligibleVideos = videoItems.filter { it.watermark != WatermarkStatus.PLATFORM_MARKED_WATERMARKED }
-            val highestVideo = eligibleVideos.firstOrNull()
-            val smallestVideo = eligibleVideos.lastOrNull()
+            val highestVideo = videoItems.firstOrNull()
+            val smallestVideo = videoItems.lastOrNull()
 
             if (videoItems.isNotEmpty()) {
                 item { Text("视频清晰度", color = Ink, fontWeight = FontWeight.Bold) }
                 items(videoItems, key = { it.url }) { candidate ->
                     val label = when {
                         candidate.watermark == WatermarkStatus.PLATFORM_MARKED_WATERMARKED -> "平台标记带水印"
-                        candidate == highestVideo && eligibleVideos.size > 1 -> "最高画质"
-                        candidate == smallestVideo && eligibleVideos.size > 1 -> "省流 / 小体积"
+                        candidate == highestVideo && videoItems.size > 1 -> "最高画质"
+                        candidate == smallestVideo && videoItems.size > 1 -> "省流 / 小体积"
                         else -> "可选画质"
                     }
                     CandidateCard(candidate = candidate, qualityLabel = label, onDownload = { onDownload(candidate) })
                 }
-                if (eligibleVideos.size > 1) {
+                if (videoItems.size > 1) {
                     item {
                         Text(
                             "省流下载会选择平台公开返回的较低分辨率/码率版本，不会重新编码压缩原视频；实际档位以作品可用资源为准。",
@@ -441,10 +440,9 @@ private fun CandidateCard(
                 Text("此视频资源未标记包含音轨", color = Muted, fontSize = 10.sp)
             }
             if (markedWatermark) {
-                Text("平台字段明确标记带水印，不作为无水印版本提供。", color = Color(0xFFB45A32), fontSize = 11.sp)
-            } else {
-                Button(onClick = onDownload, modifier = Modifier.fillMaxWidth()) { Text(actionLabel) }
+                Text("平台数据标记此资源可能带水印；仍可下载。此标记只作提示，不影响下载入口。", color = Color(0xFFB45A32), fontSize = 11.sp)
             }
+            Button(onClick = onDownload, modifier = Modifier.fillMaxWidth()) { Text(actionLabel) }
         }
     }
 }
@@ -500,7 +498,7 @@ private fun SettingsScreen() {
         Text("设置与说明", color = Ink, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
         Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
             Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("LinkSaver Android 1.3.0 实验版", fontWeight = FontWeight.Bold, color = Ink)
+                Text("LinkSaver Android 1.3.1 实验版", fontWeight = FontWeight.Bold, color = Ink)
                 Text("抖音解析采用 Android 原生 HTTPS 请求：桌面/移动 UA 双路展开短链，依次尝试网页详情、旧 iteminfo、App 详情及分享页 SSR 数据，兼容 aweme_detail 与 item_list 返回结构。结果直接显示在 LinkSaver，不启动 WebView、不打开访客页。", color = Muted, fontSize = 12.sp)
                 Divider()
                 Text("隐私", fontWeight = FontWeight.Bold, color = Ink)
@@ -508,6 +506,9 @@ private fun SettingsScreen() {
                 Divider()
                 Text("平台支持", fontWeight = FontWeight.Bold, color = Ink)
                 Text("当前实验重点是抖音单条公开视频：短链展开、公开详情请求、bit_rate 多画质提取和媒体响应检查。小红书、B站、微博和快手暂未完成同等级原生解析。", color = Muted, fontSize = 12.sp)
+                Divider()
+                Text("更新方式", fontWeight = FontWeight.Bold, color = Ink)
+                Text("当前版本尚未接入在线更新；新版需手动安装。后续可通过 HTTPS 版本清单检查更新，并由 Android 系统确认安装。", color = Muted, fontSize = 12.sp)
                 Divider()
                 Text("水印与使用权", fontWeight = FontWeight.Bold, color = Ink)
                 Text("只选择平台正常公开提供且允许下载的资源。水印状态未知时如实显示；不擦除、裁切或覆盖其他创作者的署名。需要无水印原片时，请使用创作者提供或授权的原始文件。", color = Muted, fontSize = 12.sp)

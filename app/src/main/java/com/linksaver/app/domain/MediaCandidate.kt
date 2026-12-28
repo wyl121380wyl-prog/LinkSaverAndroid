@@ -125,13 +125,11 @@ object CandidateSelector {
         platform: Platform?,
         pageUrl: String?
     ): MediaCandidate? {
-        val eligible = items.filter {
-            it.watermark != WatermarkStatus.PLATFORM_MARKED_WATERMARKED
-        }
+        // Watermark status is informational only. It must never disable a download.
         if (platform == Platform.DOUYIN && isDouyinVideoPage(pageUrl)) {
-            return CandidateRanking.rank(eligible.filter { it.kind == MediaKind.VIDEO }).firstOrNull()
+            return CandidateRanking.rank(items.filter { it.kind == MediaKind.VIDEO }).firstOrNull()
         }
-        return CandidateRanking.rank(eligible).firstOrNull()
+        return CandidateRanking.rank(items).firstOrNull()
     }
 
     private fun isDouyinVideoPage(pageUrl: String?): Boolean {
