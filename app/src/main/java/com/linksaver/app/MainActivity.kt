@@ -1,6 +1,9 @@
 package com.linksaver.app
 
+import android.app.DownloadManager
 import android.content.ClipboardManager
+import android.net.Uri
+import android.provider.Settings
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -19,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -60,7 +64,11 @@ import com.linksaver.app.domain.WatermarkStatus
 import com.linksaver.app.download.DownloadRepository
 import com.linksaver.app.parser.DouyinNativeParser
 import com.linksaver.app.parser.HelloTikWebActivity
+import com.linksaver.app.update.AppReleaseInfo
+import com.linksaver.app.update.AppUpdateManager
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 
 private val Forest = Color(0xFF148B6D)
@@ -114,6 +122,17 @@ class MainActivity : ComponentActivity() {
 private fun LinkSaverApp(sharedText: String) {
     val context = LocalContext.current
     val downloads = remember { DownloadRepository(context.applicationContext) }
+    val updateManager = remember { AppUpdateManager(context.applicationContext) }
+    val initialDownloadId = remember {
+        updateManager.clearPendingIfInstalled()
+        updateManager.pendingDownloadId()
+    }
+    var updateDownloadId by remember { mutableStateOf(initialDownloadId) }
+    var latestRelease by remember { mutableStateOf<AppReleaseInfo?>(null) }
+    var updateMessage by rememberSaveable { mutableStateOf("启动时自动检查 GitHub 最新正式版。") }
+    var isCheckingUpdate by remember { mutableStateOf(false) }
+    var showUpdatePrompt by remember { mutableStateOf(false) }
+    var showInstallPrompt by remember { mutableStateOf(false) }
     var input by rememberSaveable { mutableStateOf(sharedText) }
     var status by rememberSaveable { mutableStateOf("粘贴平台分享链接，或从其他 APP 分享到 LinkSaver。") }
     var candidates by remember { mutableStateOf<List<MediaCandidate>>(emptyList()) }
@@ -133,6 +152,111 @@ private fun LinkSaverApp(sharedText: String) {
             status = "已接收到其他 APP 分享的内容，可以开始解析。"
         }
     }
+
+    val checkForUpdates: (Boolean) -> Unit = { manual ->
+        if (!isCheckingUpdate) {
+            isCheckingUpdate = true
+            updateMessage = "正在检查 GitHub 最新正式版…"
+            scope.launch {
+                try {
+                    val release = updateManager.fetchLatestRelease()
+                    latestRelease = release
+                    if (release == null) {
+                        updateMessage = "当前已是最新版本 " + updateManager.currentVersion() + "。"
+                    } else {
+                        updateMessage = "发现新版本 " + release.version + "。"
+                        if (manual || !updateManager.wasReleaseDismissed(release.version)) {
+                            showUpdatePrompt = true
+                        }
+                    }
+                } catch (error: Exception) {
+                    updateMessage = "检查更新失败：" + (error.message ?: "网络连接异常") + "。可在「设置」中重试。"
+                } finally {
+                    isCheckingUpdate = false
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        delay(700)
+        checkForUpdates(false)
+    }
+
+    LaunchedEffect(updateDownloadId) {
+        val id = updateDownloadId ?: return@LaunchedEffect
+        while (true) {
+            val progress = withContext(Dispatchers.IO) { updateManager.queryDownload(id) }
+            when {
+                progress == null -> {
+                    updateMessage = "找不到更新下载任务，请重新检查更新。"
+                    updateManager.clearPendingDownload()
+                    updateDownloadId = null
+                    break
+                }
+                progress.isSuccessful -> {
+                    val apk = updateManager.downloadedApkFile(id)
+                    if (apk != null) {
+                        updateMessage = "更新包 " + (updateManager.pendingDownloadVersion() ?: "") + " 已下载完成，可安装。"
+                        showInstallPrompt = true
+                    } else {
+                        updateMessage = "下载完成，但没有找到 APK 文件。请重新下载。"
+                    }
+                    break
+                }
+                progress.isFailed -> {
+                    updateMessage = "更新包下载失败（原因码 " + progress.reason + "），请检查网络后重试。"
+                    updateManager.clearPendingDownload()
+                    updateDownloadId = null
+                    break
+                }
+                else -> {
+                    updateMessage = "更新包下载中：" + progress.progressPercent + "%（" + progress.statusLabel + "）。"
+                    delay(1000)
+                }
+            }
+        }
+    }
+
+    val beginUpdateDownload: () -> Unit = {
+        val release = latestRelease
+        if (release == null) {
+            updateMessage = "没有可下载的更新版本，请重新检查。"
+        } else {
+            runCatching { updateManager.enqueueDownload(release) }
+                .onSuccess { id ->
+                    updateDownloadId = id
+                    updateMessage = "已交给 Android 下载服务下载 " + release.version + "，可在通知栏查看进度。"
+                    showUpdatePrompt = false
+                }
+                .onFailure { error ->
+                    updateMessage = "创建更新下载任务失败：" + error.message
+                }
+        }
+    }
+
+    val installDownloadedUpdate: () -> Unit = {
+        val apk = updateDownloadId?.let { updateManager.downloadedApkFile(it) }
+        if (apk == null) {
+            updateMessage = "没有找到已完成的更新包，请重新下载。"
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            !context.packageManager.canRequestPackageInstalls()
+        ) {
+            updateMessage = "请在系统设置中允许 LinkSaver 安装未知来源应用，返回后再次点击「安装已下载更新」。"
+            runCatching {
+                context.startActivity(
+                    Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES)
+                        .setData(Uri.parse("package:" + context.packageName))
+                )
+            }.onFailure { error ->
+                updateMessage = "无法打开安装权限设置：" + error.message
+            }
+        } else {
+            runCatching { context.startActivity(updateManager.createInstallIntent(apk)) }
+                .onFailure { error -> updateMessage = "无法启动系统安装器：" + error.message }
+        }
+    }
+
     LaunchedEffect(activeTab) {
         if (activeTab == 1 || activeTab == 2) {
             while (true) {
@@ -265,10 +389,66 @@ private fun LinkSaverApp(sharedText: String) {
                 )
                 1 -> DownloadListScreen("下载任务", tasks, downloads, onRefresh = { tasks = downloads.tasks() })
                 2 -> DownloadListScreen("本地媒体", tasks, downloads, onRefresh = { tasks = downloads.tasks() }, libraryMode = true)
-                else -> SettingsScreen()
+                else -> SettingsScreen(
+                    currentVersion = updateManager.currentVersion(),
+                    updateStatus = updateMessage,
+                    isCheckingUpdate = isCheckingUpdate,
+                    hasDownloadedUpdate = updateDownloadId?.let { updateManager.downloadedApkFile(it) != null } == true,
+                    onCheckUpdate = { checkForUpdates(true) },
+                    onInstallUpdate = installDownloadedUpdate
+                )
             }
         }
     }
+
+    if (showUpdatePrompt && latestRelease != null) {
+        val release = latestRelease!!
+        AlertDialog(
+            onDismissRequest = {
+                updateManager.dismissRelease(release.version)
+                showUpdatePrompt = false
+            },
+            title = { Text("发现 LinkSaver 新版本 " + release.version) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(release.name, fontWeight = FontWeight.Bold)
+                    Text(
+                        release.notes.ifBlank { "此版本包含功能改进与问题修复。" }.take(900),
+                        color = Muted,
+                        fontSize = 12.sp
+                    )
+                    Text("下载后将由 Android 系统显示安装确认；不会静默安装。", color = Muted, fontSize = 11.sp)
+                }
+            },
+            confirmButton = {
+                Button(onClick = beginUpdateDownload) { Text("下载并更新") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    updateManager.dismissRelease(release.version)
+                    showUpdatePrompt = false
+                }) { Text("稍后") }
+            }
+        )
+    }
+
+    if (showInstallPrompt) {
+        AlertDialog(
+            onDismissRequest = { showInstallPrompt = false },
+            title = { Text("更新包已下载") },
+            text = { Text("LinkSaver " + (updateManager.pendingDownloadVersion() ?: "") + " 已下载完成。现在打开 Android 系统安装界面吗？") },
+            confirmButton = {
+                Button(onClick = {
+                    showInstallPrompt = false
+                    installDownloadedUpdate()
+                }) { Text("安装更新") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showInstallPrompt = false }) { Text("稍后") }
+            }
+        )
+    }
+
 }
 
 @Composable
@@ -493,12 +673,19 @@ private fun DownloadListScreen(
 }
 
 @Composable
-private fun SettingsScreen() {
+private fun SettingsScreen(
+    currentVersion: String,
+    updateStatus: String,
+    isCheckingUpdate: Boolean,
+    hasDownloadedUpdate: Boolean,
+    onCheckUpdate: () -> Unit,
+    onInstallUpdate: () -> Unit
+) {
     Column(Modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("设置与说明", color = Ink, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
         Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
             Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("LinkSaver Android 1.3.1 实验版", fontWeight = FontWeight.Bold, color = Ink)
+                Text("LinkSaver Android $currentVersion", fontWeight = FontWeight.Bold, color = Ink)
                 Text("抖音解析采用 Android 原生 HTTPS 请求：桌面/移动 UA 双路展开短链，依次尝试网页详情、旧 iteminfo、App 详情及分享页 SSR 数据，兼容 aweme_detail 与 item_list 返回结构。结果直接显示在 LinkSaver，不启动 WebView、不打开访客页。", color = Muted, fontSize = 12.sp)
                 Divider()
                 Text("隐私", fontWeight = FontWeight.Bold, color = Ink)
@@ -508,7 +695,17 @@ private fun SettingsScreen() {
                 Text("当前实验重点是抖音单条公开视频：短链展开、公开详情请求、bit_rate 多画质提取和媒体响应检查。小红书、B站、微博和快手暂未完成同等级原生解析。", color = Muted, fontSize = 12.sp)
                 Divider()
                 Text("更新方式", fontWeight = FontWeight.Bold, color = Ink)
-                Text("当前版本尚未接入在线更新；新版需手动安装。后续可通过 HTTPS 版本清单检查更新，并由 Android 系统确认安装。", color = Muted, fontSize = 12.sp)
+                Text("当前版本：" + currentVersion, color = Muted, fontSize = 12.sp)
+                Text(updateStatus, color = Muted, fontSize = 12.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = onCheckUpdate, enabled = !isCheckingUpdate) {
+                        Text(if (isCheckingUpdate) "检查中…" else "检查更新")
+                    }
+                    if (hasDownloadedUpdate) {
+                        Button(onClick = onInstallUpdate) { Text("安装已下载更新") }
+                    }
+                }
+                Text("更新包由 Android 下载服务下载；安装前会检查本应用的安装授权，并最终由系统安装器向你确认。", color = Muted, fontSize = 11.sp)
                 Divider()
                 Text("水印与使用权", fontWeight = FontWeight.Bold, color = Ink)
                 Text("只选择平台正常公开提供且允许下载的资源。水印状态未知时如实显示；不擦除、裁切或覆盖其他创作者的署名。需要无水印原片时，请使用创作者提供或授权的原始文件。", color = Muted, fontSize = 12.sp)

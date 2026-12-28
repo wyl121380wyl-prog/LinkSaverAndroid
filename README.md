@@ -71,3 +71,8 @@ AGP 8.12 is compatible with API 36 and requires JDK 17 / Gradle 8.13. AndroidX W
 - Android Gradle unit tests and APK assembly run in GitHub Actions.
 - Unit tests cover URL/share-text handling, candidate ranking, and the dedicated Douyin parser's playback-address extraction, bitrate ranking, work metadata, public audio-track handling, watermark metadata, and segmented-stream rejection.
 - Android WebView capture and DownloadManager behavior still require real-device validation. A successful build does not prove that every current platform page returns media data or that a selected file is visually watermark-free.
+
+
+## GitHub Releases update
+
+Version 1.3.2 checks the repository's latest stable GitHub Release when the app starts and provides a manual check in Settings. When a newer release is found, LinkSaver offers to download its APK through Android DownloadManager. Installation is always handed to Android's package installer and requires the user's confirmation. On Android 8.0 and later, the user may first need to allow LinkSaver to install unknown apps in system settings.
