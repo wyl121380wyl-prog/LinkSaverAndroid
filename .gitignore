@@ -4,3 +4,8 @@ local.properties
 **/build/
 *.iml
 .DS_Store
+# Android release signing material must never be committed
+*.jks
+*.keystore
+key.properties
+app/linksaver-release.jks

@@ -4,6 +4,13 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// Release signing values are supplied only by local environment variables or GitHub Actions secrets.
+// Never place the keystore or passwords in the repository.
+val releaseKeystorePath = providers.environmentVariable("LINKSAVER_KEYSTORE_PATH").orNull
+val releaseStorePassword = providers.environmentVariable("LINKSAVER_STORE_PASSWORD").orNull
+val releaseKeyAlias = providers.environmentVariable("LINKSAVER_KEY_ALIAS").orNull
+val releaseKeyPassword = providers.environmentVariable("LINKSAVER_KEY_PASSWORD").orNull
+
 android {
     namespace = "com.linksaver.app"
     compileSdk = 36
@@ -17,8 +24,20 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        create("release") {
+            if (!releaseKeystorePath.isNullOrBlank()) {
+                storeFile = file(releaseKeystorePath)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
+            signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
