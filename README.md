@@ -25,35 +25,35 @@ LinkSaver is an Android wrapper around HelloTik's own parsing page. The native a
 
 ## Cloud APK build (no local Android Studio required)
 
-A ready-to-run GitHub Actions workflow is included at `.github/workflows/build-apk.yml`. It builds the debug APK on a GitHub-hosted runner using JDK 17, Android SDK 36, and Gradle 8.13, then publishes `LinkSaver-debug-apk` as a workflow artifact.
+A ready-to-run GitHub Actions workflow is included at `.github/workflows/build-apk.yml`. It builds the debug APK on a GitHub-hosted runner using JDK 17, Android SDK 36, and Gradle 9.5.0, then publishes `LinkSaver-debug-apk` as a workflow artifact.
 
 ## Build requirements
 
 - Windows 11 (instructions below), macOS, or Linux
 - Android Studio
 - JDK 17
-- Android SDK Platform 36 and Build Tools installed in SDK Manager
+- Android SDK Platform 37.0 and Build Tools 36.0.0 installed in SDK Manager
 - Internet access on first build to download Gradle and AndroidX dependencies
 
 Pinned build stack:
 
-- Android Gradle Plugin 8.12.2
-- Gradle 8.13
-- Kotlin 2.2.21
+- Android Gradle Plugin 9.3.1
+- Gradle 9.5.0
+- Kotlin 2.4.21
 - Compose BOM 2026.09.00
 - AndroidX WebKit 1.17.1
 - Activity Compose 1.13.0
 - `minSdk 26`, `targetSdk 36`
 
-AGP 8.12 is compatible with API 36 and requires JDK 17 / Gradle 8.13. AndroidX WebKit feature availability also depends on the installed Android System WebView provider; the resolver has a page-snapshot fallback if document-start scripting or WebMessageListener is not available.
+AGP 8.12 is compatible with API 36 and requires JDK 17 / Gradle 9.5.0. AndroidX WebKit feature availability also depends on the installed Android System WebView provider; the resolver has a page-snapshot fallback if document-start scripting or WebMessageListener is not available.
 
 ## Windows 11 setup
 
 1. Extract the project folder to a normal path such as `D:\LinkSaverAndroidNative`.
-2. Run `prepare-project.bat` once. It downloads Gradle 8.13 if it is not already cached and generates the standard Gradle Wrapper files.
+2. Run `prepare-project.bat` once. It downloads Gradle 9.5.0 if it is not already cached and generates the standard Gradle Wrapper files.
 3. Open the extracted project folder (the folder containing `settings.gradle.kts`) in Android Studio.
 4. Set Gradle JDK to JDK 17 if prompted.
-5. In SDK Manager, install Android SDK Platform 36 and the matching Build Tools.
+5. In SDK Manager, install Android SDK Platform 37.0 and the matching Build Tools.
 6. Wait for Gradle Sync.
 7. Connect an Android phone with USB debugging enabled, or start an emulator, then press **Run**.
 8. To build a debug APK, run `build-apk.bat`. The APK is written to `app\build\outputs\apk\debug\app-debug.apk`.
