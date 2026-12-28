@@ -101,3 +101,10 @@ Version 1.3.2 checks the repository's latest stable GitHub Release when the app 
 - Enabled edge-to-edge layout with Android safe-drawing and display-cutout insets for the camera cutout, status bar, navigation gesture area, and horizontal safe areas.
 - Constrained content and navigation width on large screens, and added bottom scroll clearance for the floating dock.
 - Kept a portable Haze source fallback instead of requiring the Android 17 experimental native Backdrop path. The actual amount of hardware blur/refraction depends on Android version and device capability.
+
+
+## 1.3.5 build toolchain note
+
+- Haze Glass 2.2.0 requires Android API 37 metadata. The build toolchain is therefore upgraded to AGP 9.3.1, Gradle 9.5.0, Kotlin 2.4.21, and compileSdk 37.
+- This is a build-time SDK upgrade only. The app keeps minSdk 26 and targetSdk 36, so existing supported Android 8+ devices remain eligible for installation and Android 16 behavior is not opted into by this change.
+- GitHub Actions installs Android SDK Platform 37 and Build Tools 36.0.0.

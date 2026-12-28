@@ -13,7 +13,7 @@ val releaseKeyPassword = providers.environmentVariable("LINKSAVER_KEY_PASSWORD")
 
 android {
     namespace = "com.linksaver.app"
-    compileSdk = 36
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "com.linksaver.app"
@@ -61,8 +61,8 @@ android {
 }
 
 dependencies {
-    // Keep AndroidX/Compose versions within the AGP 8.12 + API 36 toolchain.
-    val composeBom = platform("androidx.compose:compose-bom:2025.10.00")
+    // Keep Compose dependencies aligned with the 2026.09 stable BOM and Android API 37 build toolchain.
+    val composeBom = platform("androidx.compose:compose-bom:2026.09.00")
     implementation(composeBom)
     androidTestImplementation(composeBom)
 
