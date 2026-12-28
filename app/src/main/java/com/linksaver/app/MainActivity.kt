@@ -11,6 +11,43 @@ import android.os.Build
 import android.content.pm.PackageManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import dev.chrisbanes.haze.HazeInput
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
+import dev.chrisbanes.haze.glass.GlassStyle
+import dev.chrisbanes.haze.glass.hazeGlass
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.windowInsetsTopHeight
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -36,15 +73,12 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Divider
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -60,6 +94,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.draw.shadow
@@ -94,6 +129,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isNavigationBarContrastEnforced = false
+            window.isStatusBarContrastEnforced = false
+        }
         sharedText = extractIncomingText(intent)
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 8101)
@@ -102,7 +142,7 @@ class MainActivity : ComponentActivity() {
             MaterialTheme(
                 colorScheme = MaterialTheme.colorScheme.copy(
                     primary = Forest,
-                    secondary = Color(0xFF2F7662),
+                    secondary = GlassPurple,
                     background = Page,
                     surface = Color.White
                 )
@@ -134,6 +174,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun LinkSaverApp(sharedText: String) {
     val context = LocalContext.current
+    val hazeState = rememberHazeState()
     val downloads = remember { DownloadRepository(context.applicationContext) }
     val updateManager = remember { AppUpdateManager(context.applicationContext) }
     val initialDownloadId = remember {
@@ -281,22 +322,42 @@ private fun LinkSaverApp(sharedText: String) {
 
 
 
-    Scaffold(
-        containerColor = Page,
-        topBar = { GlassHeader() },
-        bottomBar = {
-            GlassBottomBar(
-                selected = activeTab,
-                onSelected = { activeTab = it }
-            )
-        }
-    ) { padding ->
-        Box(
-            Modifier.fillMaxSize()
-                .background(Brush.verticalGradient(listOf(Page, Color(0xFFE9F1FF), Color(0xFFF4F0FF))))
-                .padding(padding)
-        ) {
-            when (activeTab) {
+    Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().hazeSource(state = hazeState)) {
+            SoftGlassBackdrop()
+            Scaffold(
+                modifier = Modifier.fillMaxSize(),
+                containerColor = Color.Transparent,
+                contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                topBar = {
+                    Column {
+                        Spacer(Modifier.windowInsetsTopHeight(WindowInsets.safeDrawing))
+                        Spacer(Modifier.height(86.dp))
+                    }
+                }
+            ) { scaffoldPadding ->
+                Box(
+                    Modifier.fillMaxSize()
+                        .padding(scaffoldPadding)
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+                ) {
+                Box(
+                    Modifier.widthIn(max = 760.dp)
+                        .fillMaxSize()
+                        .align(Alignment.TopCenter)
+                ) {
+                    AnimatedContent(
+                        targetState = activeTab,
+                        modifier = Modifier.fillMaxSize(),
+                        transitionSpec = {
+                            (fadeIn(tween(210)) +
+                                slideInHorizontally(tween(240)) { fullWidth -> fullWidth / 18 }) togetherWith
+                                (fadeOut(tween(135)) +
+                                    slideOutHorizontally(tween(185)) { fullWidth -> -fullWidth / 24 })
+                        },
+                        label = "LinkSaverTabTransition"
+                    ) { targetTab ->
+                        when (targetTab) {
                 0 -> HomeScreen(
                     input = input,
                     onInput = { input = it },
@@ -416,8 +477,21 @@ private fun LinkSaverApp(sharedText: String) {
                     onCheckUpdate = { checkForUpdates(true) },
                     onInstallUpdate = installDownloadedUpdate
                 )
+                        }
+                    }
+                }
             }
         }
+        GlassHeader(
+            hazeState = hazeState,
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
+        GlassBottomBar(
+            hazeState = hazeState,
+            selected = activeTab,
+            onSelected = { activeTab = it },
+            modifier = Modifier.align(Alignment.BottomCenter)
+        )
     }
 
     if (showUpdatePrompt && latestRelease != null) {
@@ -471,79 +545,225 @@ private fun LinkSaverApp(sharedText: String) {
 }
 
 
+
 @Composable
-private fun GlassHeader() {
-    val shape = RoundedCornerShape(24.dp)
-    Surface(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 7.dp),
-        shape = shape,
-        color = Color.White.copy(alpha = 0.62f),
-        border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.92f)),
-        shadowElevation = 12.dp
+private fun SoftGlassBackdrop() {
+    Canvas(Modifier.fillMaxSize()) {
+        drawRect(
+            brush = Brush.linearGradient(
+                colors = listOf(
+                    Color(0xFFF8FAFF),
+                    Color(0xFFEAF0FF),
+                    Color(0xFFF0ECFF)
+                ),
+                start = Offset.Zero,
+                end = Offset(size.width, size.height)
+            )
+        )
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(Color(0xFFBFD5FF).copy(alpha = 0.48f), Color.Transparent),
+                center = Offset(size.width * 0.08f, size.height * 0.12f),
+                radius = size.minDimension * 0.72f
+            ),
+            radius = size.minDimension * 0.72f,
+            center = Offset(size.width * 0.08f, size.height * 0.12f)
+        )
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(Color(0xFFD8C8FF).copy(alpha = 0.38f), Color.Transparent),
+                center = Offset(size.width * 0.92f, size.height * 0.80f),
+                radius = size.minDimension * 0.62f
+            ),
+            radius = size.minDimension * 0.62f,
+            center = Offset(size.width * 0.92f, size.height * 0.80f)
+        )
+    }
+}
+
+@Composable
+private fun GlassHeader(
+    hazeState: HazeState,
+    modifier: Modifier = Modifier
+) {
+    val shape = RoundedCornerShape(26.dp)
+    val style = remember {
+        GlassStyle.regular.then {
+            tint(Color.White.copy(alpha = 0.12f))
+            specularIntensity(0.78f)
+            ambientResponse(0.26f)
+            edgeSoftness(8.dp)
+            shape(shape)
+            chromaticAberrationStrength(0.08f)
+        }
+    }
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .windowInsetsPadding(
+                WindowInsets.safeDrawing.only(
+                    WindowInsetsSides.Top + WindowInsetsSides.Horizontal
+                )
+            )
+            .padding(horizontal = 16.dp, vertical = 7.dp),
+        contentAlignment = Alignment.Center
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 10.dp),
+            modifier = Modifier
+                .widthIn(max = 760.dp)
+                .fillMaxWidth()
+                .height(72.dp)
+                .shadow(18.dp, shape, clip = false)
+                .hazeGlass(
+                    input = HazeInput.Sources(hazeState),
+                    style = style
+                )
+                .padding(horizontal = 16.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
-                modifier = Modifier.size(42.dp).clip(RoundedCornerShape(14.dp))
-                    .background(Brush.linearGradient(listOf(GlassPurple, GlassBlue))),
+                modifier = Modifier
+                    .size(46.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Brush.linearGradient(listOf(GlassBlue, Color(0xFF5B78E7), GlassPurple)))
+                    .border(1.dp, Color.White.copy(alpha = 0.82f), RoundedCornerShape(16.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 Text("LN", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
             }
-            Spacer(Modifier.width(11.dp))
-            Column {
-                Text("LinkSaver", color = Ink, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp)
-                Text("一键解析 · 轻松下载", color = Muted, fontSize = 11.sp)
+            Spacer(Modifier.width(12.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text("LinkSaver", color = Color(0xFF202C4B), fontWeight = FontWeight.ExtraBold, fontSize = 20.sp)
+                Text("一键解析 · 轻松下载", color = Color(0xFF68799C), fontSize = 11.sp, fontWeight = FontWeight.Medium)
             }
             Spacer(Modifier.weight(1f))
-            Text("✧", color = GlassBlue, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+            Text("LINK MEDIA", color = Color(0xFF7085B6), fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.1.sp)
         }
     }
 }
 
 @Composable
-private fun GlassBottomBar(selected: Int, onSelected: (Int) -> Unit) {
+private fun GlassBottomBar(
+    hazeState: HazeState,
+    selected: Int,
+    onSelected: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
     val labels = listOf("首页", "下载", "媒体库", "设置")
-    val symbols = listOf("⌂", "↓", "▧", "⚙")
-    Surface(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 17.dp, vertical = 8.dp),
-        shape = RoundedCornerShape(28.dp),
-        color = Color.White.copy(alpha = 0.58f),
-        border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.96f)),
-        shadowElevation = 17.dp
+    val symbols = listOf("⌂", "↓", "▦", "⚙")
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxWidth()
+            .windowInsetsPadding(
+                WindowInsets.safeDrawing.only(
+                    WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom
+                )
+            )
+            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 9.dp),
+        contentAlignment = Alignment.Center
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(6.dp),
-            verticalAlignment = Alignment.CenterVertically
+        val width = maxWidth.coerceAtMost(560.dp)
+        val itemWidth = width / labels.size
+        val indicatorOffset by animateDpAsState(
+            targetValue = itemWidth * selected,
+            animationSpec = spring(dampingRatio = 0.76f, stiffness = 390f),
+            label = "glass-tab-indicator"
+        )
+        val shape = RoundedCornerShape(30.dp)
+        val glassStyle = remember {
+            GlassStyle.regular.then {
+                tint(Color.White.copy(alpha = 0.10f))
+                specularIntensity(0.82f)
+                ambientResponse(0.28f)
+                edgeSoftness(9.dp)
+                shape(shape)
+                chromaticAberrationStrength(0.06f)
+            }
+        }
+        Box(
+            modifier = Modifier
+                .width(width)
+                .height(78.dp)
+                .shadow(24.dp, shape, clip = false)
+                .hazeGlass(
+                    input = HazeInput.Sources(hazeState),
+                    style = glassStyle
+                )
         ) {
-            labels.forEachIndexed { index, label ->
-                val isSelected = selected == index
-                Column(
-                    modifier = Modifier.weight(1f).height(57.dp)
-                        .clip(RoundedCornerShape(21.dp))
-                        .background(
-                            if (isSelected) Brush.verticalGradient(
-                                listOf(Color(0xFFDFE9FF).copy(alpha = 0.90f), Color(0xFFDCE2FF).copy(alpha = 0.72f))
-                            ) else Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent))
+            Box(
+                Modifier
+                    .offset(x = indicatorOffset + 5.dp, y = 7.dp)
+                    .width(itemWidth - 10.dp)
+                    .height(64.dp)
+                    .shadow(9.dp, RoundedCornerShape(24.dp), clip = false)
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                Color.White.copy(alpha = 0.78f),
+                                Color(0xFFE3EDFF).copy(alpha = 0.66f),
+                                Color(0xFFDDE5FF).copy(alpha = 0.60f)
+                            )
                         )
-                        .clickable { onSelected(index) },
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    Text(
-                        symbols[index],
-                        color = if (isSelected) GlassBlue else Color(0xFF64708C),
-                        fontSize = 21.sp,
-                        fontWeight = FontWeight.Bold
                     )
-                    Text(
-                        label,
-                        color = if (isSelected) Color(0xFF315FC4) else Color(0xFF68738D),
-                        fontSize = 10.sp,
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                    .border(1.dp, Color.White.copy(alpha = 0.90f), RoundedCornerShape(24.dp))
+            )
+            Row(
+                modifier = Modifier.fillMaxSize().padding(horizontal = 5.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                labels.forEachIndexed { index, label ->
+                    val isSelected = selected == index
+                    val interaction = remember(index) { MutableInteractionSource() }
+                    val pressed by interaction.collectIsPressedAsState()
+                    val selectedScale by animateFloatAsState(
+                        targetValue = if (isSelected) 1.08f else 0.96f,
+                        animationSpec = spring(dampingRatio = 0.58f, stiffness = 520f),
+                        label = "tab-icon-scale-$index"
                     )
+                    val pressScale by animateFloatAsState(
+                        targetValue = if (pressed) 0.91f else 1f,
+                        animationSpec = spring(dampingRatio = 0.54f, stiffness = 680f),
+                        label = "tab-press-scale-$index"
+                    )
+                    val iconLift by animateDpAsState(
+                        targetValue = if (isSelected) (-2).dp else 0.dp,
+                        animationSpec = spring(dampingRatio = 0.64f, stiffness = 500f),
+                        label = "tab-icon-lift-$index"
+                    )
+                    val iconTint by animateColorAsState(
+                        targetValue = if (isSelected) Color(0xFF426FDD) else Color(0xFF71809E),
+                        animationSpec = tween(190),
+                        label = "tab-icon-tint-$index"
+                    )
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(22.dp))
+                            .clickable(interactionSource = interaction, indication = null) { onSelected(index) }
+                            .graphicsLayer {
+                                val scale = selectedScale * pressScale
+                                scaleX = scale
+                                scaleY = scale
+                            },
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Text(
+                            symbols[index],
+                            color = iconTint,
+                            fontSize = 22.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.graphicsLayer { translationY = iconLift.toPx() }
+                        )
+                        Text(
+                            label,
+                            color = if (isSelected) Color(0xFF355FB9) else Color(0xFF697895),
+                            fontSize = if (isSelected) 11.sp else 10.sp,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                        )
+                    }
                 }
             }
         }
@@ -559,30 +779,80 @@ private fun GlassActionButton(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    val shape = RoundedCornerShape(18.dp)
-    val brush = if (primary) {
-        Brush.linearGradient(listOf(GlassPurple, GlassBlue, Color(0xFF42B9F5)))
+    val shape = RoundedCornerShape(19.dp)
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed) 0.965f else 1f,
+        animationSpec = spring(dampingRatio = 0.56f, stiffness = 600f),
+        label = "glass-button-press"
+    )
+    val fill = if (primary) {
+        Brush.linearGradient(
+            listOf(
+                Color(0xFF5878E8).copy(alpha = 0.96f),
+                Color(0xFF397FEA).copy(alpha = 0.94f),
+                Color(0xFF5A9FF0).copy(alpha = 0.92f)
+            )
+        )
     } else {
-        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.84f), Color(0xFFEAF1FF).copy(alpha = 0.72f)))
+        Brush.verticalGradient(
+            listOf(
+                Color.White.copy(alpha = 0.96f),
+                Color(0xFFF0F5FF).copy(alpha = 0.90f),
+                Color(0xFFDDE9FF).copy(alpha = 0.88f)
+            )
+        )
     }
     Box(
-        modifier = modifier.height(54.dp)
-            .shadow(if (primary) 8.dp else 4.dp, shape)
+        modifier = modifier
+            .height(56.dp)
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            }
+            .shadow(if (primary) 13.dp else 8.dp, shape, clip = false)
             .clip(shape)
-            .background(brush)
+            .background(fill)
             .border(
-                androidx.compose.foundation.BorderStroke(
-                    1.dp,
-                    if (primary) Color.White.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.98f)
-                ),
+                1.dp,
+                if (primary) Color.White.copy(alpha = 0.83f) else Color.White.copy(alpha = 0.98f),
                 shape
             )
-            .clickable(enabled = enabled, onClick = onClick)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                enabled = enabled,
+                onClick = onClick
+            )
             .padding(horizontal = 8.dp),
         contentAlignment = Alignment.Center
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-            Text(symbol, color = if (primary) Color.White else Color(0xFF4165B5), fontSize = 20.sp)
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .align(Alignment.TopCenter)
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(
+                            Color.Transparent,
+                            Color.White.copy(alpha = 0.98f),
+                            Color.White.copy(alpha = 0.52f),
+                            Color.Transparent
+                        )
+                    )
+                )
+        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Text(
+                symbol,
+                color = if (primary) Color.White else Color(0xFF4265B5),
+                fontSize = 21.sp
+            )
             Spacer(Modifier.width(7.dp))
             Text(
                 text,
@@ -611,7 +881,12 @@ private fun HomeScreen(
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(
+            start = 16.dp,
+            top = 16.dp,
+            end = 16.dp,
+            bottom = 132.dp
+        ),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
@@ -831,7 +1106,10 @@ private fun DownloadListScreen(
                 Text(if (libraryMode) "还没有已完成的本地媒体" else "还没有下载记录", color = Muted)
             }
         } else {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            LazyColumn(
+                verticalArrangement = Arrangement.spacedBy(9.dp),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 132.dp)
+            ) {
                 items(visibleTasks, key = { it.id }) { task ->
                     Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
                         Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -863,7 +1141,12 @@ private fun SettingsScreen(
     onCheckUpdate: () -> Unit,
     onInstallUpdate: () -> Unit
 ) {
-    Column(Modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(
+        Modifier.fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(start = 18.dp, top = 18.dp, end = 18.dp, bottom = 132.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
         Text("设置与说明", color = Ink, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
         Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
             Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

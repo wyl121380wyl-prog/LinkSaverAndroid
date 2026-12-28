@@ -92,3 +92,12 @@ Version 1.3.2 checks the repository's latest stable GitHub Release when the app 
 - Added a frosted-glass header, floating navigation bar, and glass-style paste/parse actions.
 - Added native Bilibili video parsing through public view/playurl endpoints with WBI signing, plus image extraction for Bilibili opus/dynamic posts.
 - Bilibili video output uses a single-file MP4 URL when the public endpoint provides one. Only API-exposed qualities are offered; login/会员-only or multi-segment streams are not bypassed or misrepresented as complete files.
+
+
+## 1.3.5 visual update
+
+- Replaced the decorative translucent top bar and bottom dock with Haze Glass 2.2.0 surfaces. The floating glass samples the app's scrolling content and applies refraction, depth blur, rim lighting, specular highlights, and a regular material tuned for readable controls.
+- Added a spring-driven sliding selection lens, icon lift/scale/tint transitions, and animated cross-fades/slides between the four main sections.
+- Enabled edge-to-edge layout with Android safe-drawing and display-cutout insets for the camera cutout, status bar, navigation gesture area, and horizontal safe areas.
+- Constrained content and navigation width on large screens, and added bottom scroll clearance for the floating dock.
+- Kept a portable Haze source fallback instead of requiring the Android 17 experimental native Backdrop path. The actual amount of hardware blur/refraction depends on Android version and device capability.
