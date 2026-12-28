@@ -1,17 +1,19 @@
 package com.linksaver.app.parser
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DouyinNativeParserTest {
+    private val workId = "7553109643430530319"
+
     @Test
-    fun extractsAwemeIdFromShortLinkRedirectPath() {
+    fun extractsAwemeIdFromShareVideoPath() {
         assertEquals(
-            "7553109643430530319",
+            workId,
             DouyinNativeParser.extractAwemeIdFromUrl(
-                "https://www.iesdouyin.com/share/video/7553109643430530319/?region=CN"
+                "https://www.iesdouyin.com/share/video/$workId/?region=CN"
             )
         )
     }
@@ -19,44 +21,138 @@ class DouyinNativeParserTest {
     @Test
     fun extractsAwemeIdFromModalQuery() {
         assertEquals(
-            "7553109643430530319",
+            workId,
             DouyinNativeParser.extractAwemeIdFromUrl(
-                "https://www.douyin.com/discover?modal_id=7553109643430530319"
+                "https://www.douyin.com/discover?modal_id=$workId"
             )
         )
     }
 
     @Test
-    fun extractsAwemeIdFromEmbeddedPageJson() {
+    fun extractsAwemeIdFromItemIdHtmlState() {
         assertEquals(
-            "7553109643430530319",
+            workId,
             DouyinNativeParser.extractAwemeIdFromText(
-                """<script>{"aweme_id":"7553109643430530319"}</script>"""
+                """<script>window.itemId = "$workId";</script>"""
+            )
+        )
+        assertEquals(
+            workId,
+            DouyinNativeParser.extractAwemeIdFromText(
+                """<script>{"itemId":"$workId"}</script>"""
             )
         )
     }
 
     @Test
-    fun buildsPublicDetailEndpointWithoutWebViewOrSignedQuery() {
-        val url = DouyinNativeParser.buildDetailUrl("7553109643430530319", "392139")
-        assertTrue(url.startsWith("https://api.amemv.com/aweme/v1/aweme/detail/"))
-        assertTrue(url.contains("aweme_id=7553109643430530319"))
-        assertTrue(url.contains("aid=392139"))
-        assertTrue(url.contains("device_platform=web"))
-        assertTrue(!url.contains("a_bogus"))
-        assertTrue(!url.contains("uifid"))
+    fun extractsAwemeIdFromAwemeIdJsonKey() {
+        assertEquals(
+            workId,
+            DouyinNativeParser.extractAwemeIdFromText(
+                """<script>{"aweme_id":"$workId"}</script>"""
+            )
+        )
     }
 
     @Test
-    fun rejectsMalformedAwemeIdWhenBuildingDetailEndpoint() {
-        val error = runCatching {
-            DouyinNativeParser.buildDetailUrl("not-an-id", "392139")
-        }.exceptionOrNull()
-        assertTrue(error is IllegalArgumentException)
+    fun buildsCurrentPublicWebDetailEndpoint() {
+        val url = DouyinNativeParser.buildWebDetailUrl(workId)
+        assertTrue(url.startsWith("https://www.douyin.com/aweme/v1/web/aweme/detail/"))
+        assertTrue(url.contains("aweme_id=$workId"))
+        assertTrue(url.contains("aid=6383"))
+        assertTrue(url.contains("device_platform=webapp"))
+    }
+
+    @Test
+    fun buildsLegacyItemInfoEndpointAndEncodesDytk() {
+        val withoutToken = DouyinNativeParser.buildItemInfoUrl(workId)
+        assertTrue(withoutToken.contains("/web/api/v2/aweme/iteminfo/?item_ids=$workId"))
+
+        val withToken = DouyinNativeParser.buildItemInfoUrl(workId, "token/value+one")
+        assertTrue(withToken.contains("dytk=token%2Fvalue%2Bone"))
+    }
+
+    @Test
+    fun acceptsItemInfoItemListResponseShape() {
+        val body = """
+            {
+              "item_list": [
+                {
+                  "aweme_id": "$workId",
+                  "desc": "share iteminfo title",
+                  "author": {"nickname": "creator"},
+                  "video": {
+                    "duration": 12000,
+                    "play_addr": {
+                      "url_list": ["https://cdn.example.org/video.mp4?watermark=0"]
+                    }
+                  }
+                }
+              ]
+            }
+        """.trimIndent()
+        assertTrue(DouyinNativeParser.isValidDetailPayload(body, workId))
+    }
+
+    @Test
+    fun acceptsModernAwemeDetailResponseShape() {
+        val body = """
+            {
+              "status_code": 0,
+              "aweme_detail": {
+                "aweme_id": "$workId",
+                "desc": "web detail title",
+                "author": {"nickname": "creator"},
+                "video": {
+                  "play_addr": {
+                    "url_list": ["https://cdn.example.org/video.mp4"]
+                  }
+                }
+              }
+            }
+        """.trimIndent()
+        assertTrue(DouyinNativeParser.isValidDetailPayload(body, workId))
+    }
+
+    @Test
+    fun rejectsWrongWorkIdAndNonZeroApiStatus() {
+        val wrongId = """
+            {
+              "status_code": 0,
+              "aweme_detail": {
+                "aweme_id": "7553109643430530318",
+                "desc": "wrong item",
+                "video": {"play_addr": {"url_list": ["https://cdn.example.org/video.mp4"]}}
+              }
+            }
+        """.trimIndent()
+        val blocked = """
+            {
+              "status_code": 2053,
+              "aweme_detail": {
+                "aweme_id": "$workId",
+                "desc": "blocked item",
+                "video": {"play_addr": {"url_list": ["https://cdn.example.org/video.mp4"]}}
+              }
+            }
+        """.trimIndent()
+
+        assertFalse(DouyinNativeParser.isValidDetailPayload(wrongId, workId))
+        assertFalse(DouyinNativeParser.isValidDetailPayload(blocked, workId))
+    }
+
+    @Test
+    fun rejectsMalformedAwemeIdWhenBuildingEndpoints() {
+        assertTrue(runCatching {
+            DouyinNativeParser.buildWebDetailUrl("not-an-id")
+        }.exceptionOrNull() is IllegalArgumentException)
+        assertTrue(runCatching {
+            DouyinNativeParser.buildItemInfoUrl("not-an-id")
+        }.exceptionOrNull() is IllegalArgumentException)
     }
 
     @Test
     fun ignoresTextWithoutKnownAwemeIdShape() {
-        assertNull(DouyinNativeParser.extractAwemeIdFromText("没有作品编号的普通分享说明"))
+        assertEquals(null, DouyinNativeParser.extractAwemeIdFromText("没有作品编号的普通分享说明"))
     }
 }
