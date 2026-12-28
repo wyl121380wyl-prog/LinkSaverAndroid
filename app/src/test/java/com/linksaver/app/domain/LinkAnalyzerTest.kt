@@ -11,6 +11,13 @@ class LinkAnalyzerTest {
         assertEquals("https://v.douyin.com/4nWBIUK9gc4/", LinkAnalyzer.extractUrl(text))
     }
 
+    @Test fun extractsThePreviouslyReportedDouyinShareText() {
+        val text = "#在抖音，记录美好生活#是你的心里有鬼～！\n" +
+            "#我不信你不惭愧 #我来开唱 #青年创作者成长计划" +
+            "https://v.douyin.com/d3AooCfSjEc/点击链接打开应用；或复制这条信息"
+        assertEquals("https://v.douyin.com/d3AooCfSjEc/", LinkAnalyzer.extractUrl(text))
+    }
+
     @Test fun recognizesDouyinShareLink() {
         val result = LinkAnalyzer.analyze("复制打开抖音 https://v.douyin.com/4nWBIUK9gc4/ 点击打开")
         assertEquals(LinkType.PLATFORM_SHARE, result.type)
