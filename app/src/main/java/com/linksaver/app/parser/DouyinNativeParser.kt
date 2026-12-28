@@ -341,7 +341,7 @@ object DouyinNativeParser {
         }
     }
 
-    private fun isValidDetailPayload(body: String, expectedId: String): Boolean {
+    internal fun isValidDetailPayload(body: String, expectedId: String): Boolean {
         val root = runCatching { JSONTokener(body).nextValue() }.getOrNull() ?: return false
         val top = root as? JSONObject
         val statusCode = top?.let {
