@@ -450,8 +450,8 @@ object DouyinNativeParser {
     internal fun extractAwemeIdFromText(value: String): String? {
         val patterns = listOf(
             Regex("/(?:share/)?(?:video|note|slides)/(\\d{8,30})(?:/|[?#\\s]|$)"),
-            Regex("(?:modal_id|aweme_id|item_id|itemId|group_id|vid)[\\"'=:\\s]+(\\d{8,30})"),
-            Regex("[\\"']itemId[\\"']\\s*:\\s*[\\"']?(\\d{8,30})")
+            Regex("""(?:modal_id|aweme_id|item_id|itemId|group_id|vid)["'=:\s]+(\d{8,30})"""),
+            Regex("""["']itemId["']\s*:\s*["']?(\d{8,30})""")
         )
         return patterns.firstNotNullOfOrNull { pattern ->
             pattern.find(value)?.groupValues?.getOrNull(1)
@@ -461,7 +461,7 @@ object DouyinNativeParser {
     private fun extractAwemeIdFromHtml(value: String): String? = extractAwemeIdFromText(value)
 
     private fun extractDytk(html: String): String =
-        Regex("""dytk\\s*[:=]\\s*["']([^"']+)["']""")
+        Regex("""dytk\s*[:=]\s*["']([^"']+)["']""")
             .find(html)
             ?.groupValues
             ?.getOrNull(1)
