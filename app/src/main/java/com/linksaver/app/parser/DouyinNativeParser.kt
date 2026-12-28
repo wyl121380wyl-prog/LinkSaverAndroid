@@ -11,7 +11,9 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
+import org.json.JSONTokener
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.HttpURLConnection
@@ -24,13 +26,11 @@ import java.util.Locale
 /**
  * Native, HTTP-only Douyin resolver.
  *
- * It never creates a WebView, launches a browser, or opens a visitor page.
- * It resolves the share URL, requests a public detail endpoint, extracts normal
- * playback addresses, and checks that returned candidates contain video bytes.
+ * No WebView, browser activity, or visitor-page UI is launched. Public page HTML may
+ * be fetched in the background only as a data fallback; it is never rendered.
  *
- * The endpoint is public and may be unavailable for some works, networks or regions.
- * We do not log in, forge signatures, bypass verification, or claim unknown sources
- * are watermark-free.
+ * The parser tries current public web detail, legacy iteminfo, and legacy app detail
+ * response shapes. It does not forge private API signatures or bypass verification.
  */
 object DouyinNativeParser {
     data class Result(
@@ -46,12 +46,36 @@ object DouyinNativeParser {
         val audioCount: Int get() = candidates.count { it.kind == MediaKind.AUDIO }
 
         val message: String
-            get() = "原生解析完成：找到 $videoCount 个可验证视频档位、$audioCount 个音频资源。结果由 LinkSaver 直接展示，没有打开抖音访客页。"
+            get() = "原生解析完成：找到 $videoCount 个可验证视频档位、$audioCount 个音频资源。结果直接显示在 LinkSaver。"
     }
+
+    private data class HttpResult(
+        val status: Int,
+        val finalUrl: String,
+        val contentType: String?,
+        val body: String,
+        val location: String?
+    )
+
+    private data class ShareResolution(
+        val awemeId: String,
+        val finalUrl: String,
+        val pageHtml: String
+    )
+
+    private data class DetailPayload(val body: String, val endpoint: String)
+
+    private data class DetailAttempt(val label: String, val url: String, val userAgent: String)
 
     suspend fun parse(shareText: String): Result {
         val resolved = withContext(Dispatchers.IO) { resolveShareText(shareText) }
-        val fetched = withContext(Dispatchers.IO) { fetchDetail(resolved.awemeId) }
+        val pageHtml = withContext(Dispatchers.IO) {
+            if (resolved.pageHtml.isNotBlank()) resolved.pageHtml
+            else fetchSharePageHtml(resolved.awemeId)
+        }
+        val fetched = withContext(Dispatchers.IO) {
+            fetchDetail(resolved.awemeId, pageHtml)
+        }
 
         val metadata = DouyinMediaExtractor.metadataFromPayload(fetched.body) ?: JSONObject()
         val extracted = DouyinMediaExtractor.fromPayload(
@@ -60,6 +84,7 @@ object DouyinNativeParser {
         )
         val videoCandidates = extracted
             .filter { it.kind == MediaKind.VIDEO }
+            .distinctBy { it.url }
             .take(MAX_VIDEO_CANDIDATES)
 
         val probed = coroutineScope {
@@ -70,7 +95,7 @@ object DouyinNativeParser {
                         DouyinMediaProbe.verify(
                             candidate = candidate,
                             referer = "https://www.douyin.com/",
-                            userAgent = MOBILE_USER_AGENT
+                            userAgent = DESKTOP_USER_AGENT
                         )
                     }
                 }
@@ -83,11 +108,12 @@ object DouyinNativeParser {
             .distinctBy { it.kind.name + "|" + it.url }
 
         if (verifiedVideos.isEmpty()) {
-            val failed = probed.mapNotNull { it.failure }.distinct().take(4)
+            val failed = probed.mapNotNull { it.failure }.distinct().take(5)
             throw IOException(
-                "已取得作品详情，但抖音没有返回可验证的视频直链" +
-                    (if (failed.isNotEmpty()) "（${failed.joinToString("、")}）" else "") +
-                    "。LinkSaver 不会改为打开访客页面。"
+                "详情已取得，但没有可验证的视频播放地址。" +
+                    (if (videoCandidates.isEmpty()) "响应中没有提取到 play_addr / bit_rate 播放字段。"
+                    else "地址探测结果：${failed.joinToString("、")}") +
+                    "（作品 ID：${resolved.awemeId}；详情源：${fetched.endpoint}）"
             )
         }
 
@@ -102,143 +128,356 @@ object DouyinNativeParser {
         )
     }
 
-    private data class ResolvedShare(val awemeId: String, val finalUrl: String)
-    private data class DetailPayload(val body: String, val endpoint: String)
-
-    private fun resolveShareText(shareText: String): ResolvedShare {
+    private fun resolveShareText(shareText: String): ShareResolution {
         val shareUrl = LinkAnalyzer.extractUrl(shareText)
-            ?: throw IOException("没有从分享文案中找到抖音链接。")
+            ?: throw IOException("链接识别阶段失败：分享文案中没有找到有效的抖音 URL。")
         val start = runCatching { URL(shareUrl) }.getOrElse {
-            throw IOException("分享链接格式不正确。")
+            throw IOException("链接识别阶段失败：URL 格式不正确。")
         }
-        require(start.protocol.equals("https", true)) { "只允许 HTTPS 分享链接。" }
-        require(isAllowedDouyinHost(start.host)) { "这不是受支持的抖音分享域名。" }
+        require(start.protocol.equals("https", true)) { "链接识别阶段失败：只允许 HTTPS 分享链接。" }
+        require(isAllowedDouyinHost(start.host)) { "链接识别阶段失败：分享域名不是抖音域名。" }
 
-        var current = start
-        repeat(MAX_REDIRECTS + 1) {
-            val connection = (current.openConnection() as? HttpURLConnection)
-                ?: throw IOException("无法连接抖音分享地址。")
+        val directId = extractAwemeIdFromUrl(shareUrl)
+        if (directId != null && start.host.lowercase(Locale.ROOT) != "v.douyin.com") {
+            return ShareResolution(directId, shareUrl, "")
+        }
+
+        val errors = mutableListOf<String>()
+        for (userAgent in listOf(DESKTOP_USER_AGENT, MOBILE_USER_AGENT)) {
+            var current = start
             try {
-                connection.instanceFollowRedirects = false
-                connection.connectTimeout = CONNECT_TIMEOUT_MS
-                connection.readTimeout = READ_TIMEOUT_MS
-                connection.requestMethod = "GET"
-                connection.setRequestProperty("User-Agent", MOBILE_USER_AGENT)
-                connection.setRequestProperty("Accept", "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8")
-                connection.setRequestProperty("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8")
-                val status = connection.responseCode
-                if (status in REDIRECT_CODES) {
-                    val location = connection.getHeaderField("Location")
-                        ?: throw IOException("抖音短链返回重定向，但没有目标地址。")
-                    val next = URL(current, location)
-                    require(next.protocol.equals("https", true) && isAllowedDouyinHost(next.host)) {
-                        "抖音短链跳转到了非抖音域名，已停止解析。"
+                repeat(MAX_REDIRECTS + 1) {
+                    val response = request(
+                        url = current.toString(),
+                        userAgent = userAgent,
+                        referer = "https://v.douyin.com/",
+                        followRedirects = false,
+                        timeoutMs = SHARE_TIMEOUT_MS,
+                        maxBodyBytes = MAX_SHARE_BODY_BYTES
+                    )
+                    if (response.status in REDIRECT_CODES) {
+                        val location = response.location
+                            ?: throw IOException("HTTP ${response.status} 缺少 Location")
+                        val next = URL(current, location)
+                        require(
+                            next.protocol.equals("https", true) &&
+                                isAllowedDouyinHost(next.host)
+                        ) { "短链跳转到了非抖音域名，已停止解析" }
+                        current = next
+                    } else {
+                        val id = extractAwemeIdFromUrl(response.finalUrl)
+                            ?: extractAwemeIdFromText(response.body)
+                            ?: extractAwemeIdFromHtml(response.body)
+                        if (id != null) {
+                            return ShareResolution(id, response.finalUrl, response.body)
+                        }
+                        errors += "${userAgentLabel(userAgent)} HTTP ${response.status}，未发现作品 ID，正文 ${response.body.length} 字符${verificationHint(response.body)}"
+                        throw IOException("响应中没有作品 ID")
                     }
-                    current = next
-                } else {
-                    val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-                    val body = stream?.use { readLimited(it, MAX_SHARE_BODY_BYTES) }.orEmpty()
-                    val finalUrl = connection.url.toString()
-                    val id = extractAwemeIdFromUrl(finalUrl)
-                        ?: extractAwemeIdFromText(body)
-                        ?: throw IOException(
-                            "抖音分享链接已打开，但没有在跳转地址或公开页面数据中找到作品 ID。"
-                        )
-                    return ResolvedShare(id, finalUrl)
                 }
-            } finally {
-                connection.disconnect()
-            }
-        }
-        throw IOException("抖音分享链接重定向次数过多，未能取得作品 ID。")
-    }
-
-    private fun fetchDetail(awemeId: String): DetailPayload {
-        val failures = mutableListOf<String>()
-        // Try the common video aid first, then the alternate aid used by photo/live works.
-        for (aid in listOf("392139", "6383")) {
-            val endpoint = buildDetailUrl(awemeId, aid)
-            val connection = (URL(endpoint).openConnection() as? HttpURLConnection)
-                ?: continue
-            try {
-                connection.instanceFollowRedirects = true
-                connection.connectTimeout = CONNECT_TIMEOUT_MS
-                connection.readTimeout = DETAIL_TIMEOUT_MS
-                connection.requestMethod = "GET"
-                connection.setRequestProperty("User-Agent", MOBILE_USER_AGENT)
-                connection.setRequestProperty("Accept", "application/json, text/plain, */*")
-                connection.setRequestProperty("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8")
-                connection.setRequestProperty("Referer", "https://www.douyin.com/")
-                val status = connection.responseCode
-                if (status !in 200..299) {
-                    failures += "aid=$aid HTTP $status"
-                    continue
-                }
-                val body = connection.inputStream.use { readLimited(it, MAX_DETAIL_BODY_BYTES) }
-                if (body.isBlank()) {
-                    failures += "aid=$aid 返回空数据"
-                    continue
-                }
-                val json = runCatching { JSONObject(body) }.getOrNull()
-                if (json == null) {
-                    failures += "aid=$aid 返回的不是 JSON"
-                    continue
-                }
-                val statusCode = json.optInt("status_code", Int.MIN_VALUE)
-                if (statusCode != 0) {
-                    failures += "aid=$aid status_code=$statusCode"
-                    continue
-                }
-                val detail = json.optJSONObject("aweme_detail")
-                if (detail == null) {
-                    failures += "aid=$aid 没有 aweme_detail"
-                    continue
-                }
-                val returnedId = detail.optString("aweme_id")
-                if (returnedId.isNotBlank() && returnedId != "null" && returnedId != awemeId) {
-                    failures += "aid=$aid 返回的作品 ID 不匹配"
-                    continue
-                }
-                return DetailPayload(body, endpoint)
+                errors += "${userAgentLabel(userAgent)} 重定向超过 ${MAX_REDIRECTS} 次"
             } catch (error: Exception) {
-                failures += "aid=$aid ${error.javaClass.simpleName}"
-            } finally {
-                connection.disconnect()
+                val detail = error.message?.takeIf { it.isNotBlank() } ?: error.javaClass.simpleName
+                errors += "${userAgentLabel(userAgent)} $detail"
             }
         }
         throw IOException(
-            "抖音公开详情接口暂时不可用：${failures.distinct().joinToString("；")}。LinkSaver 不会跳转访客页。"
+            "短链接解析阶段失败：${errors.distinct().joinToString("；")}。请确认分享链接有效；本次没有打开抖音访客页面。"
         )
     }
 
-    internal fun buildDetailUrl(awemeId: String, aid: String): String {
-        require(awemeId.matches(Regex("\\d{10,30}"))) { "作品 ID 格式不正确。" }
+    private fun fetchSharePageHtml(awemeId: String): String {
+        val pageUrls = listOf(
+            "https://www.iesdouyin.com/share/video/$awemeId/",
+            "https://www.douyin.com/video/$awemeId/"
+        )
+        val errors = mutableListOf<String>()
+        for (pageUrl in pageUrls) {
+            try {
+                val response = request(
+                    url = pageUrl,
+                    userAgent = DESKTOP_USER_AGENT,
+                    referer = "https://www.douyin.com/",
+                    followRedirects = true,
+                    timeoutMs = DETAIL_TIMEOUT_MS,
+                    maxBodyBytes = MAX_SHARE_BODY_BYTES
+                )
+                if (response.status in 200..299 && response.body.isNotBlank()) {
+                    return response.body
+                }
+                errors += "${URL(pageUrl).host} HTTP ${response.status}"
+            } catch (error: Exception) {
+                errors += "${URL(pageUrl).host} ${error.javaClass.simpleName}"
+            }
+        }
+        // Share-page HTML is an optional source of dytk and SSR JSON. Detail endpoints
+        // are still attempted without it, so this failure does not end parsing.
+        return ""
+    }
+
+    private fun fetchDetail(awemeId: String, pageHtml: String): DetailPayload {
+        val dytk = extractDytk(pageHtml)
         val encodedId = URLEncoder.encode(awemeId, StandardCharsets.UTF_8.name())
-        return "https://api.amemv.com/aweme/v1/aweme/detail/" +
-            "?aweme_id=$encodedId&aid=$aid&device_platform=web&version_code=190500&version_name=19.5.0"
+        val attempts = buildList {
+            add(
+                DetailAttempt(
+                    "web-detail",
+                    "https://www.douyin.com/aweme/v1/web/aweme/detail/?aweme_id=$encodedId&aid=6383&device_platform=webapp",
+                    DESKTOP_USER_AGENT
+                )
+            )
+            if (dytk.isNotBlank()) {
+                add(
+                    DetailAttempt(
+                        "legacy-iteminfo-dytk",
+                        "https://www.iesdouyin.com/web/api/v2/aweme/iteminfo/?item_ids=$encodedId&dytk=${URLEncoder.encode(dytk, StandardCharsets.UTF_8.name())}",
+                        MOBILE_USER_AGENT
+                    )
+                )
+            }
+            add(
+                DetailAttempt(
+                    "legacy-iteminfo",
+                    "https://www.iesdouyin.com/web/api/v2/aweme/iteminfo/?item_ids=$encodedId",
+                    MOBILE_USER_AGENT
+                )
+            )
+            add(
+                DetailAttempt(
+                    "app-detail-aid6383",
+                    "https://api.amemv.com/aweme/v1/aweme/detail/?aweme_id=$encodedId&aid=6383&device_platform=android&version_code=190500&version_name=19.5.0",
+                    MOBILE_USER_AGENT
+                )
+            )
+            add(
+                DetailAttempt(
+                    "app-detail-aid392139",
+                    "https://api.amemv.com/aweme/v1/aweme/detail/?aweme_id=$encodedId&aid=392139&device_platform=web&version_code=190500&version_name=19.5.0",
+                    MOBILE_USER_AGENT
+                )
+            )
+        }
+
+        val failures = mutableListOf<String>()
+        for (attempt in attempts) {
+            try {
+                val response = request(
+                    url = attempt.url,
+                    userAgent = attempt.userAgent,
+                    referer = "https://www.douyin.com/video/$awemeId",
+                    followRedirects = true,
+                    timeoutMs = DETAIL_TIMEOUT_MS,
+                    maxBodyBytes = MAX_DETAIL_BODY_BYTES
+                )
+                if (response.status !in 200..299) {
+                    failures += "${attempt.label}=HTTP${response.status}${verificationHint(response.body)}"
+                    continue
+                }
+                val payload = response.body.takeIf { isValidDetailPayload(it, awemeId) }
+                if (payload != null) {
+                    return DetailPayload(payload, attempt.label)
+                }
+                failures += "${attempt.label}=空包/JSON结构不匹配(${response.body.length}字符)"
+            } catch (error: Exception) {
+                failures += "${attempt.label}=${error.javaClass.simpleName}"
+            }
+        }
+
+        // Some releases move the work payload into page SSR data while all direct
+        // detail endpoints return empty responses. Parse embedded JSON locally.
+        val html = pageHtml.ifBlank { fetchSharePageHtml(awemeId) }
+        val embedded = extractEmbeddedJsonPayloads(html)
+        for ((index, payload) in embedded.withIndex()) {
+            if (isValidDetailPayload(payload, awemeId)) {
+                return DetailPayload(payload, "share-page-ssr-$index")
+            }
+        }
+        failures += if (html.isBlank()) "share-page-html=不可用" else "share-page-ssr=未包含匹配作品详情"
+
+        throw IOException(
+            "作品详情解析阶段失败：${failures.distinct().joinToString("；")}。作品 ID：$awemeId。本次没有打开访客页面。"
+        )
+    }
+
+    private fun request(
+        url: String,
+        userAgent: String,
+        referer: String,
+        followRedirects: Boolean,
+        timeoutMs: Int,
+        maxBodyBytes: Int
+    ): HttpResult {
+        val connection = (URL(url).openConnection() as? HttpURLConnection)
+            ?: throw IOException("不支持的网络协议")
+        try {
+            connection.instanceFollowRedirects = followRedirects
+            connection.connectTimeout = CONNECT_TIMEOUT_MS
+            connection.readTimeout = timeoutMs
+            connection.requestMethod = "GET"
+            connection.setRequestProperty("User-Agent", userAgent)
+            connection.setRequestProperty(
+                "Accept",
+                "application/json,text/plain,text/html,application/xhtml+xml,*/*;q=0.8"
+            )
+            connection.setRequestProperty("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8")
+            connection.setRequestProperty("Referer", referer)
+            connection.setRequestProperty("Origin", "https://www.douyin.com")
+            val status = connection.responseCode
+            val stream = if (status in 200..299 || status in REDIRECT_CODES) {
+                runCatching { connection.inputStream }.getOrNull()
+            } else {
+                connection.errorStream
+            }
+            val body = stream?.use { readLimited(it, maxBodyBytes) }.orEmpty()
+            return HttpResult(
+                status = status,
+                finalUrl = connection.url.toString(),
+                contentType = connection.contentType,
+                body = body,
+                location = connection.getHeaderField("Location")
+            )
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun isValidDetailPayload(body: String, expectedId: String): Boolean {
+        val root = runCatching { JSONTokener(body).nextValue() }.getOrNull() ?: return false
+        val top = root as? JSONObject
+        val statusCode = top?.let {
+            if (it.has("status_code") && !it.isNull("status_code")) it.optInt("status_code", Int.MIN_VALUE)
+            else Int.MIN_VALUE
+        } ?: Int.MIN_VALUE
+        if (statusCode != Int.MIN_VALUE && statusCode != 0) return false
+
+        val matchingWork = containsMatchingWork(root, expectedId, 0)
+        if (!matchingWork) return false
+
+        val normalized = root.toString()
+        val metadata = DouyinMediaExtractor.metadataFromPayload(normalized)
+        val candidates = DouyinMediaExtractor.fromPayload(normalized)
+        return metadata != null || candidates.isNotEmpty()
+    }
+
+    private fun containsMatchingWork(value: Any?, expectedId: String, depth: Int): Boolean {
+        if (depth > 40 || value == null || value == JSONObject.NULL) return false
+        return when (value) {
+            is JSONObject -> {
+                val id = sequenceOf("aweme_id", "item_id", "itemId", "group_id")
+                    .map { value.optString(it) }
+                    .firstOrNull { it.isNotBlank() && it != "null" }
+                val hasMediaNode = value.has("video") || value.has("images") ||
+                    value.has("image_list") || value.has("imageList")
+                (id == expectedId && hasMediaNode) ||
+                    value.keys().asSequence().any { key ->
+                        containsMatchingWork(value.opt(key), expectedId, depth + 1)
+                    }
+            }
+            is JSONArray -> (0 until value.length()).any {
+                containsMatchingWork(value.opt(it), expectedId, depth + 1)
+            }
+            else -> false
+        }
+    }
+
+    private fun extractEmbeddedJsonPayloads(html: String): List<String> {
+        if (html.isBlank()) return emptyList()
+        val markers = listOf(
+            "_ROUTER_DATA",
+            "__ROUTER_DATA__",
+            "RENDER_DATA",
+            "SIGI_STATE",
+            "__NEXT_DATA__",
+            "videoInfoRes",
+            "item_list"
+        )
+        val found = linkedSetOf<String>()
+        markers.forEach { marker ->
+            var from = 0
+            while (from < html.length) {
+                val at = html.indexOf(marker, from, ignoreCase = true)
+                if (at < 0) break
+                val startObject = html.indexOf('{', at + marker.length)
+                val startArray = html.indexOf('[', at + marker.length)
+                val start = listOf(startObject, startArray).filter { it >= 0 }.minOrNull()
+                if (start != null) {
+                    balancedJsonAt(html, start)?.let(found::add)
+                }
+                from = at + marker.length
+            }
+        }
+        return found.toList()
+    }
+
+    private fun balancedJsonAt(text: String, start: Int): String? {
+        if (start !in text.indices) return null
+        val opening = text[start]
+        if (opening != '{' && opening != '[') return null
+        val stack = ArrayDeque<Char>()
+        var inString = false
+        var escaped = false
+        for (index in start until text.length) {
+            val char = text[index]
+            if (inString) {
+                if (escaped) escaped = false
+                else if (char == '\\') escaped = true
+                else if (char == '"') inString = false
+                continue
+            }
+            when (char) {
+                '"' -> inString = true
+                '{' -> stack.addLast('}')
+                '[' -> stack.addLast(']')
+                '}', ']' -> {
+                    if (stack.isEmpty() || stack.removeLast() != char) return null
+                    if (stack.isEmpty()) return text.substring(start, index + 1)
+                }
+            }
+        }
+        return null
     }
 
     internal fun extractAwemeIdFromUrl(value: String): String? {
-        val uri = runCatching { URI(value) }.getOrNull() ?: return null
+        val uri = runCatching { URI(value) }.getOrNull() ?: return extractAwemeIdFromText(value)
         uri.rawQuery?.let { query ->
-            val match = Regex("(?:^|&)(?:modal_id|aweme_id|item_id|vid|id)=(\\d{10,30})(?:&|$)")
+            val match = Regex("(?:^|&)(?:modal_id|aweme_id|item_id|itemId|vid|id)=(\\d{8,30})(?:&|$)")
                 .find(query)
             if (match != null) return match.groupValues[1]
         }
-        val pathMatch = Regex("/(?:share/video|share/slides|video|note)/(\\d{10,30})(?:/|$)")
-            .find(uri.path.orEmpty())
-        return pathMatch?.groupValues?.get(1)
+        return extractAwemeIdFromText(uri.path.orEmpty())
     }
 
     internal fun extractAwemeIdFromText(value: String): String? {
-        val route = Regex("/(?:share/video|share/slides|video|note)/(\\d{10,30})(?:/|[?#\\s]|$)")
-            .find(value)
-        if (route != null) return route.groupValues[1]
-        val query = Regex("(?:modal_id|aweme_id|item_id|vid)[\"'=:\\s]+(\\d{10,30})")
-            .find(value)
-        if (query != null) return query.groupValues[1]
-        return null
+        val patterns = listOf(
+            Regex("/(?:share/)?(?:video|note|slides)/(\\d{8,30})(?:/|[?#\\s]|$)"),
+            Regex("(?:modal_id|aweme_id|item_id|itemId|group_id|vid)[\\"'=:\\s]+(\\d{8,30})"),
+            Regex("[\\"']itemId[\\"']\\s*:\\s*[\\"']?(\\d{8,30})")
+        )
+        return patterns.firstNotNullOfOrNull { pattern ->
+            pattern.find(value)?.groupValues?.getOrNull(1)
+        }
     }
+
+    private fun extractAwemeIdFromHtml(value: String): String? = extractAwemeIdFromText(value)
+
+    private fun extractDytk(html: String): String =
+        Regex("""dytk\\s*[:=]\\s*["']([^"']+)["']""")
+            .find(html)
+            ?.groupValues
+            ?.getOrNull(1)
+            .orEmpty()
+
+    private fun verificationHint(body: String): String {
+        val text = body.lowercase(Locale.ROOT)
+        return when {
+            "verify" in text || "captcha" in text || "验证码" in body || "验证" in body -> "(疑似验证页)"
+            "argussecurityplugin" in text -> "(接口风控拒绝)"
+            else -> ""
+        }
+    }
+
+    private fun userAgentLabel(value: String): String =
+        if (value == DESKTOP_USER_AGENT) "桌面UA" else "移动UA"
 
     private fun isAllowedDouyinHost(host: String): Boolean {
         val value = host.lowercase(Locale.ROOT).trimEnd('.')
@@ -260,14 +499,37 @@ object DouyinNativeParser {
         return output.toString(StandardCharsets.UTF_8.name())
     }
 
+    internal fun buildWebDetailUrl(awemeId: String): String {
+        require(awemeId.matches(Regex("\\d{8,30}"))) { "作品 ID 格式不正确。" }
+        return "https://www.douyin.com/aweme/v1/web/aweme/detail/" +
+            "?aweme_id=$awemeId&aid=6383&device_platform=webapp"
+    }
+
+    internal fun buildItemInfoUrl(awemeId: String, dytk: String? = null): String {
+        require(awemeId.matches(Regex("\\d{8,30}"))) { "作品 ID 格式不正确。" }
+        val suffix = dytk?.takeIf { it.isNotBlank() }?.let {
+            "&dytk=${URLEncoder.encode(it, StandardCharsets.UTF_8.name())}"
+        }.orEmpty()
+        return "https://www.iesdouyin.com/web/api/v2/aweme/iteminfo/?item_ids=$awemeId$suffix"
+    }
+
+    internal fun buildAppDetailUrl(awemeId: String, aid: String): String {
+        require(awemeId.matches(Regex("\\d{8,30}"))) { "作品 ID 格式不正确。" }
+        val encodedId = URLEncoder.encode(awemeId, StandardCharsets.UTF_8.name())
+        return "https://api.amemv.com/aweme/v1/aweme/detail/" +
+            "?aweme_id=$encodedId&aid=$aid&device_platform=android&version_code=190500&version_name=19.5.0"
+    }
+
+    private const val DESKTOP_USER_AGENT =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
     private const val MOBILE_USER_AGENT =
-        "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.0.0 Mobile Safari/537.36"
+        "Mozilla/5.0 (Linux; Android 13; 2210132C Build/TKQ1.220829.002) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.0.0 Mobile Safari/537.36"
     private const val MAX_REDIRECTS = 8
     private const val CONNECT_TIMEOUT_MS = 10_000
-    private const val READ_TIMEOUT_MS = 10_000
+    private const val SHARE_TIMEOUT_MS = 12_000
     private const val DETAIL_TIMEOUT_MS = 15_000
-    private const val MAX_SHARE_BODY_BYTES = 512 * 1024
-    private const val MAX_DETAIL_BODY_BYTES = 4 * 1024 * 1024
+    private const val MAX_SHARE_BODY_BYTES = 768 * 1024
+    private const val MAX_DETAIL_BODY_BYTES = 5 * 1024 * 1024
     private const val MAX_VIDEO_CANDIDATES = 12
     private const val MAX_PARALLEL_PROBES = 4
     private val REDIRECT_CODES = setOf(301, 302, 303, 307, 308)
