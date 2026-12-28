@@ -141,7 +141,7 @@ object BilibiliNativeParser {
             )
         }
 
-        Result(
+        return Result(
             title = data.optString("title").takeUnless { it == "null" }.orEmpty(),
             author = data.optJSONObject("owner")?.optString("name").orEmpty(),
             coverUrl = cover,
@@ -410,7 +410,7 @@ object BilibiliNativeParser {
         val output = ByteArrayOutputStream()
         val buffer = ByteArray(8192)
         while (output.size() < limit) {
-            val read = input.read(buffer, 0, minOf(buffer.size, limit - output.size))
+            val read = input.read(buffer, 0, minOf(buffer.size, limit - output.size()))
             if (read <= 0) break
             output.write(buffer, 0, read)
         }
