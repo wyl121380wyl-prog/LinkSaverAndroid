@@ -1,6 +1,7 @@
 name: Publish signed LinkSaver APK
 
 on:
+  workflow_dispatch:
   push:
     tags:
       - "v*"
@@ -82,12 +83,30 @@ jobs:
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$APK"
           rm -f "$GITHUB_WORKSPACE/app/linksaver-release.jks"
 
+      - name: Determine release tag
+        id: release
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP_VERSION="$(sed -n 's/^[[:space:]]*versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts | head -n 1)"
+          test -n "$APP_VERSION"
+          RELEASE_TAG="v$APP_VERSION"
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            RELEASE_TAG="$GITHUB_REF_NAME"
+            test "$RELEASE_TAG" = "v$APP_VERSION" || {
+              echo "Tag $RELEASE_TAG does not match app version $APP_VERSION"
+              exit 1
+            }
+          fi
+          echo "tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
         run: |
           set -euo pipefail
           APK="app/build/outputs/apk/release/app-release.apk"
-          gh release create "$GITHUB_REF_NAME" "$APK#LinkSaver-$GITHUB_REF_NAME.apk" \
-            --title "LinkSaver Android $GITHUB_REF_NAME" \
+          gh release create "$RELEASE_TAG" "$APK#LinkSaver-$RELEASE_TAG.apk" \
+            --title "LinkSaver Android $RELEASE_TAG" \
             --generate-notes

@@ -15,12 +15,7 @@ Keep the original `LinkSaver-release.jks` and its password in secure, separate b
 
 ## Publish a release
 
-After all four secrets are configured, create and push a version tag that matches the app's `versionName`, for example:
-
-```bash
-git tag v1.3.1
-git push origin v1.3.1
-```
+After all four secrets are configured, open **Actions → Publish signed LinkSaver APK → Run workflow**. The workflow reads `versionName` from `app/build.gradle.kts`, builds that version, verifies the signature, and publishes a matching GitHub Release. You can also publish by pushing a version tag such as `v1.3.1`; tag and app version must match.
 
 GitHub Actions runs the tests, assembles the release APK, verifies the Android APK signature, and publishes the APK as a GitHub Release asset.
 
