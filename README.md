@@ -1,6 +1,6 @@
 # LinkSaver Android — HelloTik WebView integration
 
-LinkSaver is an Android wrapper around HelloTik's own parsing page. The native app receives or accepts a shared URL, opens the matching HelloTik page inside the app, pre-fills the URL, and lets the user press HelloTik's real **解析视频** button. The page renders its own quality/image/audio options. When a direct media download is initiated, Android's DownloadManager handles the transfer.
+LinkSaver is an Android wrapper around HelloTik's own parsing page. The native app receives or accepts a shared URL, opens the matching HelloTik page inside the app, pre-fills the URL, and lets the user press HelloTik's real **解析视频** button. The page renders its own quality/image/audio options. When a direct media download is initiated, LinkSaver's built-in foreground download service handles the transfer.
 
 ## What works in this source project
 
@@ -17,7 +17,7 @@ LinkSaver is an Android wrapper around HelloTik's own parsing page. The native a
 - Platform links are submitted to HelloTik for processing. Review its [privacy policy](https://www.hellotik.app/en/privacy) and terms before using the service; LinkSaver itself does not operate HelloTik's parser backend.
 - HelloTik's website and undocumented response/download behavior may change. The app embeds the real page instead of depending on a copied private API contract.
 - A community workflow review reports that HelloTik expects a user to click its visible parse button and that its parser response includes fields such as `videos`, `video_fullinfo` and `pics`. LinkSaver watches the response to the page's own request; this is community-documented behavior, not an official API specification. If HelloTik changes its endpoint or response schema, native extraction may stop working.
-- Android DownloadManager can handle direct HTTPS media downloads. If a page uses a browser-only `blob:` URL or another transfer mechanism that does not trigger WebView's DownloadListener, that particular download may still need a dedicated bridge.
+- LinkSaver's built-in downloader handles direct HTTPS media downloads. If a page uses a browser-only `blob:` URL or another transfer mechanism that does not trigger WebView's DownloadListener, that particular download may still need a dedicated bridge.
 - Route availability varies by platform. Douyin, Rednote, Bilibili and Kuaishou have corresponding pages in the current app; Weibo currently falls back to HelloTik's general page. This has not been verified end-to-end on every platform.
 - HelloTik may reject expired/private links, rate-limit repeated parsing, or require a visible user action. LinkSaver does not bypass CAPTCHA, access controls or anti-bot challenges.
 - Download content only when platform terms and creator permissions allow it. LinkSaver does not erase creator attribution or claim every returned file is watermark-free.
@@ -64,7 +64,7 @@ AGP 8.12 is compatible with API 36 and requires JDK 17 / Gradle 8.13. AndroidX W
 2. Tap **识别并解析**. LinkSaver opens the matching HelloTik page in an in-app WebView and attempts to fill the link automatically.
 3. Press HelloTik's own **解析视频** button. If the field is not filled, paste the link into the page manually.
 4. Wait for HelloTik to show its actual result and select the quality/audio/image option it offers.
-5. Tap that page's download action. Direct HTTPS files are handed to Android DownloadManager and appear in LinkSaver's **下载** tab.
+5. Tap that page's download action. Direct HTTPS files are handed to LinkSaver's built-in download engine and appear in LinkSaver's **下载** tab.
 
 ## Current validation status
 
@@ -76,3 +76,11 @@ AGP 8.12 is compatible with API 36 and requires JDK 17 / Gradle 8.13. AndroidX W
 ## GitHub Releases update
 
 Version 1.3.2 checks the repository's latest stable GitHub Release when the app starts and provides a manual check in Settings. When a newer release is found, LinkSaver offers to download its APK through Android DownloadManager. Installation is always handed to Android's package installer and requires the user's confirmation. On Android 8.0 and later, the user may first need to allow LinkSaver to install unknown apps in system settings.
+
+
+## 1.3.3 changes
+
+- Replaced Android DownloadManager media transfers with LinkSaver's own foreground download service, task queue, persistent progress, and notification.
+- On Android 10 and later, video, image, and audio files are published to the matching MediaStore collection under a LinkSaver folder. On older Android versions, files are stored in LinkSaver's app-specific Download folder.
+- Kept Android's system package installer for app updates; system confirmation is required for installing APK updates.
+- Refreshed the adaptive launcher icon and increased input/placeholder/button text contrast.

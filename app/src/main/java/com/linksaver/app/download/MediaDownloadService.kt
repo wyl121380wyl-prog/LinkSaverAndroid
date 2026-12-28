@@ -1,0 +1,407 @@
+package com.linksaver.app.download
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
+import android.content.ContentValues
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.os.IBinder
+import android.os.SystemClock
+import android.provider.MediaStore
+import androidx.core.app.NotificationCompat
+import androidx.core.content.FileProvider
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+import java.io.OutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.atomic.AtomicBoolean
+import javax.net.ssl.HttpsURLConnection
+
+class MediaDownloadService : Service() {
+    private lateinit var repository: DownloadRepository
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val lock = Any()
+    private val running = AtomicBoolean(false)
+    private var queueChanged = false
+
+    override fun onCreate() {
+        super.onCreate()
+        repository = DownloadRepository(applicationContext)
+        createNotificationChannel()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        startAsForeground(buildNotification("准备下载媒体文件", 0L, 0L, true))
+        synchronized(lock) {
+            queueChanged = true
+            if (running.compareAndSet(false, true)) {
+                serviceScope.launch { drainQueue() }
+            }
+        }
+        return START_STICKY
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onDestroy() {
+        serviceScope.cancel()
+        super.onDestroy()
+    }
+
+    private fun startAsForeground(notification: Notification) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(
+                NOTIFICATION_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+            )
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
+        }
+    }
+
+    private suspend fun drainQueue() {
+        while (true) {
+            val task = repository.nextPendingTask()
+            if (task == null) {
+                val shouldStop = synchronized(lock) {
+                    if (queueChanged) {
+                        queueChanged = false
+                        false
+                    } else {
+                        running.set(false)
+                        true
+                    }
+                }
+                if (shouldStop) {
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelf()
+                    return
+                }
+                continue
+            }
+
+            synchronized(lock) { queueChanged = false }
+            repository.updateTask(
+                task.id,
+                DownloadRepository.STATUS_RUNNING,
+                task.progress,
+                task.downloadedBytes,
+                task.totalBytes
+            )
+            updateNotification(task.title, task.downloadedBytes, task.totalBytes, task.totalBytes <= 0L)
+
+            try {
+                download(task)
+            } catch (error: Exception) {
+                val message = error.message ?: error.javaClass.simpleName
+                repository.updateTask(
+                    task.id,
+                    DownloadRepository.STATUS_FAILED,
+                    task.progress,
+                    task.downloadedBytes,
+                    task.totalBytes,
+                    error = message
+                )
+                updateNotification(task.title, task.downloadedBytes, task.totalBytes, false, "下载失败：" + message)
+                delay(900L)
+            }
+        }
+    }
+
+    private suspend fun download(task: StoredMediaTask) {
+        var currentUrl = task.url
+        val originalHost = URL(task.url).host.lowercase()
+        var activeConnection: HttpsURLConnection? = null
+        var redirects = 0
+
+        while (true) {
+            repository.validateUrlForRedirect(currentUrl)
+            val nextConnection = URL(currentUrl).openConnection() as? HttpsURLConnection
+                ?: throw IOException("媒体地址必须使用 HTTPS")
+            nextConnection.connectTimeout = CONNECT_TIMEOUT_MS
+            nextConnection.readTimeout = READ_TIMEOUT_MS
+            nextConnection.instanceFollowRedirects = false
+            nextConnection.useCaches = false
+            nextConnection.requestMethod = "GET"
+            nextConnection.setRequestProperty("User-Agent", task.userAgent)
+            nextConnection.setRequestProperty("Accept", "*/*")
+            nextConnection.setRequestProperty("Accept-Encoding", "identity")
+            task.referer?.let { nextConnection.setRequestProperty("Referer", it) }
+            if (URL(currentUrl).host.equals(originalHost, true)) {
+                task.cookie?.let { nextConnection.setRequestProperty("Cookie", it) }
+            }
+
+            val response = nextConnection.responseCode
+            if (response in REDIRECT_CODES) {
+                val location = nextConnection.getHeaderField("Location")
+                nextConnection.disconnect()
+                redirects += 1
+                if (redirects > MAX_REDIRECTS || location.isNullOrBlank()) {
+                    throw IOException("媒体地址重定向次数过多或缺少目标地址")
+                }
+                currentUrl = URL(URL(currentUrl), location).toString()
+                continue
+            }
+            if (response !in 200..299) {
+                val detail = nextConnection.errorStream?.bufferedReader()?.use {
+                    it.readText().take(180)
+                }.orEmpty()
+                nextConnection.disconnect()
+                throw IOException(
+                    "媒体服务器返回 HTTP " + response +
+                        if (detail.isBlank()) "" else "：" + detail
+                )
+            }
+            activeConnection = nextConnection
+            break
+        }
+
+        val connection = activeConnection ?: throw IOException("无法建立媒体连接")
+        try {
+            val total = connection.contentLengthLong.coerceAtLeast(0L)
+            val mime = connection.contentType?.substringBefore(';')?.trim()
+                ?.takeIf { it.isNotBlank() } ?: task.mimeType
+            val destination = createDestination(task, mime)
+            try {
+                var downloaded = 0L
+                var lastUpdate = SystemClock.elapsedRealtime()
+                connection.inputStream.buffered().use { input ->
+                    destination.output.buffered().use { output ->
+                        val buffer = ByteArray(DEFAULT_BUFFER_SIZE * 8)
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            output.write(buffer, 0, count)
+                            downloaded += count
+                            val now = SystemClock.elapsedRealtime()
+                            if (downloaded % PROGRESS_BYTES < count.toLong() ||
+                                now - lastUpdate >= PROGRESS_INTERVAL_MS
+                            ) {
+                                lastUpdate = now
+                                val percent = if (total > 0L) {
+                                    ((downloaded * 100L) / total).toInt().coerceIn(0, 99)
+                                } else 0
+                                repository.updateTask(
+                                    task.id,
+                                    DownloadRepository.STATUS_RUNNING,
+                                    percent,
+                                    downloaded,
+                                    total
+                                )
+                                updateNotification(task.title, downloaded, total, total <= 0L)
+                            }
+                        }
+                    }
+                }
+                destination.finish()
+                repository.updateTask(
+                    task.id,
+                    DownloadRepository.STATUS_SUCCEEDED,
+                    100,
+                    downloaded,
+                    if (total > 0L) total else downloaded,
+                    localUri = destination.uri.toString()
+                )
+                postCompletionNotification(task.title, task.id)
+                updateNotification(
+                    task.title,
+                    downloaded,
+                    if (total > 0L) total else downloaded,
+                    false,
+                    "下载完成"
+                )
+            } catch (error: Exception) {
+                destination.rollback()
+                throw error
+            }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun createDestination(task: StoredMediaTask, mimeType: String): Destination {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val collection = when (task.kind) {
+                "IMAGE" -> MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+                "AUDIO" -> MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+                else -> MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+            }
+            val directory = when (task.kind) {
+                "IMAGE" -> Environment.DIRECTORY_PICTURES
+                "AUDIO" -> Environment.DIRECTORY_MUSIC
+                else -> Environment.DIRECTORY_MOVIES
+            } + "/LinkSaver"
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, task.fileName)
+                put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
+                put(MediaStore.MediaColumns.RELATIVE_PATH, directory)
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            val contentUri = contentResolver.insert(collection, values)
+                ?: throw IOException("无法创建媒体库文件")
+            val output = contentResolver.openOutputStream(contentUri, "w")
+                ?: run {
+                    contentResolver.delete(contentUri, null, null)
+                    throw IOException("无法打开媒体库输出流")
+                }
+            return Destination(
+                uri = contentUri,
+                output = output,
+                finish = {
+                    val ready = ContentValues().apply {
+                        put(MediaStore.MediaColumns.IS_PENDING, 0)
+                    }
+                    contentResolver.update(contentUri, ready, null, null)
+                },
+                rollback = { contentResolver.delete(contentUri, null, null) }
+            )
+        }
+
+        val root = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
+            ?: throw IOException("设备没有可用的外部存储目录")
+        val directory = File(root, "LinkSaver")
+        if (!directory.exists() && !directory.mkdirs()) throw IOException("无法创建下载目录")
+        val file = uniqueFile(directory, task.fileName)
+        val output = FileOutputStream(file)
+        val contentUri = FileProvider.getUriForFile(
+            this,
+            packageName + ".fileprovider",
+            file
+        )
+        return Destination(
+            uri = contentUri,
+            output = output,
+            finish = { },
+            rollback = { file.delete() }
+        )
+    }
+
+    private fun uniqueFile(directory: File, requestedName: String): File {
+        val base = requestedName.substringBeforeLast('.', requestedName)
+        val extension = requestedName.substringAfterLast('.', "")
+            .let { if (it.isBlank()) "" else "." + it }
+        var file = File(directory, requestedName)
+        var suffix = 1
+        while (file.exists()) {
+            file = File(directory, base + "_" + suffix + extension)
+            suffix += 1
+        }
+        return file
+    }
+
+    private data class Destination(
+        val uri: Uri,
+        val output: OutputStream,
+        val finish: () -> Unit,
+        val rollback: () -> Unit
+    )
+
+    private fun updateNotification(
+        title: String,
+        downloaded: Long,
+        total: Long,
+        indeterminate: Boolean,
+        message: String? = null
+    ) {
+        val percent = if (total > 0L) ((downloaded * 100L) / total).toInt().coerceIn(0, 100) else 0
+        val text = message ?: if (total > 0L) {
+            percent.toString() + "% · " + formatBytes(downloaded) + " / " + formatBytes(total)
+        } else {
+            "已下载 " + formatBytes(downloaded)
+        }
+        val notification = buildNotification(title, downloaded, total, indeterminate, text)
+        (getSystemService(NOTIFICATION_SERVICE) as NotificationManager)
+            .notify(NOTIFICATION_ID, notification)
+    }
+
+    private fun buildNotification(
+        title: String,
+        downloaded: Long,
+        total: Long,
+        indeterminate: Boolean,
+        text: String? = null
+    ): Notification {
+        val percent = if (total > 0L) ((downloaded * 100L) / total).toInt().coerceIn(0, 100) else 0
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setContentTitle(if (title.isBlank()) "LinkSaver 媒体下载" else title)
+            .setContentText(text ?: "LinkSaver 正在下载媒体文件")
+            .setProgress(100, percent, indeterminate)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+            .build()
+    }
+
+
+    private fun postCompletionNotification(title: String, taskId: String) {
+        val notification = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setContentTitle("LinkSaver 下载完成")
+            .setContentText(title)
+            .setAutoCancel(true)
+            .setOngoing(false)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .build()
+        val notificationId = COMPLETION_NOTIFICATION_BASE + (taskId.hashCode() and 0x0fff)
+        (getSystemService(NOTIFICATION_SERVICE) as NotificationManager)
+            .notify(notificationId, notification)
+    }
+
+    private fun createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                "LinkSaver 媒体下载",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "显示 LinkSaver 内置下载引擎的任务进度"
+            }
+            (getSystemService(NOTIFICATION_SERVICE) as NotificationManager)
+                .createNotificationChannel(channel)
+        }
+    }
+
+    private fun formatBytes(bytes: Long): String = when {
+        bytes >= 1024L * 1024L * 1024L ->
+            String.format("%.2f GB", bytes / (1024.0 * 1024.0 * 1024.0))
+        bytes >= 1024L * 1024L ->
+            String.format("%.1f MB", bytes / (1024.0 * 1024.0))
+        bytes >= 1024L ->
+            String.format("%.1f KB", bytes / 1024.0)
+        else -> bytes.toString() + " B"
+    }
+
+    companion object {
+        const val ACTION_START_QUEUE = "com.linksaver.app.download.START_QUEUE"
+        private const val CHANNEL_ID = "linksaver_media_downloads"
+        private const val NOTIFICATION_ID = 4201
+        private const val COMPLETION_NOTIFICATION_BASE = 4300
+        private const val CONNECT_TIMEOUT_MS = 15_000
+        private const val READ_TIMEOUT_MS = 45_000
+        private const val MAX_REDIRECTS = 8
+        private const val PROGRESS_INTERVAL_MS = 500L
+        private const val PROGRESS_BYTES = 256L * 1024L
+        private val REDIRECT_CODES = setOf(
+            HttpURLConnection.HTTP_MOVED_PERM,
+            HttpURLConnection.HTTP_MOVED_TEMP,
+            HttpURLConnection.HTTP_SEE_OTHER,
+            307,
+            308
+        )
+    }
+}

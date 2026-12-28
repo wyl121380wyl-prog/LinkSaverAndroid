@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Divider
@@ -486,11 +487,36 @@ private fun HomeScreen(
                         modifier = Modifier.fillMaxWidth(),
                         minLines = 3,
                         maxLines = 5,
-                        placeholder = { Text("粘贴抖音、小红书、B站等平台分享文案或媒体直链…") },
-                        shape = RoundedCornerShape(14.dp)
+                        placeholder = {
+                            Text(
+                                "粘贴抖音、小红书、B站等平台分享文案或媒体直链…",
+                                color = Color(0xFF64736E),
+                                fontSize = 13.sp
+                            )
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = Color(0xFF172923),
+                            unfocusedTextColor = Color(0xFF172923),
+                            focusedPlaceholderColor = Color(0xFF64736E),
+                            unfocusedPlaceholderColor = Color(0xFF64736E),
+                            focusedBorderColor = Forest,
+                            unfocusedBorderColor = Color(0xFFB5C4BE),
+                            cursorColor = Forest
+                        )
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = onPaste, modifier = Modifier.weight(1f)) { Text("粘贴链接") }
+                        OutlinedButton(
+                            onClick = onPaste,
+                            modifier = Modifier.weight(1f),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = Color.White,
+                                contentColor = Color(0xFF173D32)
+                            ),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF9EB6AA))
+                        ) {
+                            Text("粘贴链接", fontWeight = FontWeight.SemiBold, color = Color(0xFF173D32))
+                        }
                         Button(onClick = onParse, enabled = !isParsing, modifier = Modifier.weight(1.2f)) { Text(if (isParsing) "解析中…" else "识别并解析") }
                     }
                 }

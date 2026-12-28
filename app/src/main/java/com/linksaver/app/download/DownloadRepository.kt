@@ -1,9 +1,8 @@
 package com.linksaver.app.download
 
-import android.app.DownloadManager
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
-import android.os.Environment
 import android.webkit.CookieManager
 import android.webkit.WebSettings
 import com.linksaver.app.domain.MediaCandidate
@@ -15,13 +14,32 @@ import java.net.InetAddress
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.UUID
+
+internal data class StoredMediaTask(
+    val id: String,
+    val url: String,
+    val title: String,
+    val fileName: String,
+    val mimeType: String,
+    val kind: String,
+    val referer: String?,
+    val userAgent: String,
+    val cookie: String?,
+    val status: String,
+    val progress: Int,
+    val downloadedBytes: Long,
+    val totalBytes: Long,
+    val localUri: String?,
+    val error: String?
+)
 
 class DownloadRepository(private val context: Context) {
-    private val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-    private val prefs = context.getSharedPreferences("linksaver_downloads", Context.MODE_PRIVATE)
+    private val appContext = context.applicationContext
+    private val prefs = appContext.getSharedPreferences("linksaver_downloads", Context.MODE_PRIVATE)
 
     data class Task(
-        val id: Long,
+        val id: String,
         val title: String,
         val status: String,
         val progress: Int,
@@ -36,58 +54,49 @@ class DownloadRepository(private val context: Context) {
         pageReferer: String? = candidate.referer,
         userAgentOverride: String? = null,
         suggestedFileName: String? = null
-    ): Long {
+    ): String {
         validateCandidateUrl(candidate.url)
-        val uri = Uri.parse(candidate.url)
-        val title = suggestedFileName
-            ?.let(::safeSuggestedFileName)
-            ?.takeIf { it.isNotBlank() }
-            ?.let { if (it.contains('.')) it else it + candidate.fileExtension }
-            ?: buildFileName(candidate, candidate.fileExtension)
-        val request = DownloadManager.Request(uri)
-            .setTitle(title)
-            .setDescription("LinkSaver 媒体下载")
-            .setMimeType(candidate.mimeType)
-            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-            .setAllowedOverMetered(true)
-            .setAllowedOverRoaming(false)
-            .addRequestHeader("User-Agent", userAgentOverride?.takeIf { it.isNotBlank() } ?: WebSettings.getDefaultUserAgent(context))
-            .addRequestHeader("Accept", "*/*")
-        pageReferer?.takeIf { it.startsWith("https://") }?.let {
-            request.addRequestHeader("Referer", it)
+        val suggested = suggestedFileName?.let(::safeSuggestedFileName).orEmpty()
+        val title = when {
+            suggested.isBlank() -> buildFileName(candidate, candidate.fileExtension)
+            suggested.contains('.') -> suggested
+            else -> suggested + candidate.fileExtension
         }
-
-        // Only send cookies scoped to the actual media host. Never copy HelloTik's
-        // first-party session cookie to an unrelated CDN domain.
-        CookieManager.getInstance().getCookie(candidate.url)
-            ?.takeIf { it.isNotBlank() }
-            ?.let { request.addRequestHeader("Cookie", it) }
-
-        val directory = when (candidate.kind) {
-            MediaKind.IMAGE -> Environment.DIRECTORY_PICTURES
-            MediaKind.AUDIO -> Environment.DIRECTORY_MUSIC
-            else -> Environment.DIRECTORY_MOVIES
+        val id = UUID.randomUUID().toString()
+        val hostCookie = runCatching { CookieManager.getInstance().getCookie(candidate.url) }
+            .getOrNull()?.takeIf { it.isNotBlank() }
+        val record = JSONObject().apply {
+            put("id", id)
+            put("url", candidate.url)
+            put("title", title)
+            put("fileName", title)
+            put("mimeType", candidate.mimeType)
+            put("kind", candidate.kind.name)
+            put("referer", pageReferer?.takeIf { it.startsWith("https://") } ?: JSONObject.NULL)
+            put("userAgent", userAgentOverride?.takeIf { it.isNotBlank() } ?: WebSettings.getDefaultUserAgent(appContext))
+            put("cookie", hostCookie ?: JSONObject.NULL)
+            put("status", STATUS_QUEUED)
+            put("progress", 0)
+            put("downloadedBytes", 0L)
+            put("totalBytes", 0L)
+            put("localUri", JSONObject.NULL)
+            put("error", JSONObject.NULL)
+            put("createdAt", System.currentTimeMillis())
         }
-        request.setDestinationInExternalPublicDir(directory, "LinkSaver/$title")
-        request.allowScanningByMediaScanner()
-        val id = manager.enqueue(request)
-        val ids = getIds().toMutableList().apply { add(id) }.distinct().takeLast(100)
+        prefs.edit().putString(TASK_PREFIX + id, record.toString()).apply()
+        val ids = getIds().toMutableList().apply { add(id) }.distinct().takeLast(MAX_TASKS)
         prefs.edit().putString(KEY_IDS, JSONArray(ids).toString()).apply()
-        prefs.edit().putString("title_$id", title).putString("mime_$id", candidate.mimeType).apply()
+        startInternalService(id)
         return id
     }
 
-    /**
-     * Enqueue a direct media URL exposed by the HelloTik page's normal download flow.
-     * The website itself performs parsing; this method only transfers the selected file.
-     */
     fun enqueueWebResult(
         url: String,
         mimeType: String?,
         contentDisposition: String?,
         referer: String,
         userAgent: String?
-    ): Long {
+    ): String {
         val lowerMime = mimeType.orEmpty().substringBefore(';').trim().lowercase(Locale.ROOT)
         val pathExtension = runCatching {
             URI(url).path.substringAfterLast('.', "").lowercase(Locale.ROOT)
@@ -96,8 +105,8 @@ class DownloadRepository(private val context: Context) {
             lowerMime.startsWith("image/") -> MediaKind.IMAGE
             lowerMime.startsWith("audio/") -> MediaKind.AUDIO
             lowerMime.startsWith("video/") -> MediaKind.VIDEO
-            pathExtension in setOf("jpg", "jpeg", "png", "webp", "gif", "avif", "bmp") -> MediaKind.IMAGE
-            pathExtension in setOf("mp3", "m4a", "aac", "ogg", "opus", "wav", "flac") -> MediaKind.AUDIO
+            pathExtension in IMAGE_EXTENSIONS -> MediaKind.IMAGE
+            pathExtension in AUDIO_EXTENSIONS -> MediaKind.AUDIO
             else -> MediaKind.VIDEO
         }
         val candidate = MediaCandidate(
@@ -114,6 +123,102 @@ class DownloadRepository(private val context: Context) {
         )
     }
 
+    fun tasks(): List<Task> = getIds().asReversed().mapNotNull { id ->
+        val stored = getStoredTask(id) ?: return@mapNotNull null
+        Task(
+            id = stored.id,
+            title = stored.title,
+            status = if (stored.status == STATUS_FAILED && !stored.error.isNullOrBlank()) {
+                "失败：" + stored.error
+            } else {
+                stored.status
+            },
+            progress = stored.progress,
+            downloadedBytes = stored.downloadedBytes,
+            totalBytes = stored.totalBytes,
+            mimeType = stored.mimeType,
+            localUri = stored.localUri?.let(Uri::parse)
+        )
+    }
+
+    fun openTask(task: Task): Boolean {
+        val uri = task.localUri ?: return false
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, task.mimeType)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return runCatching { appContext.startActivity(intent); true }.getOrDefault(false)
+    }
+
+    internal fun nextPendingTask(): StoredMediaTask? =
+        getIds().asSequence()
+            .mapNotNull(::getStoredTask)
+            .firstOrNull { it.status == STATUS_QUEUED || it.status == STATUS_RUNNING }
+
+    internal fun getStoredTask(id: String): StoredMediaTask? {
+        val raw = prefs.getString(TASK_PREFIX + id, null) ?: return null
+        return runCatching {
+            val json = JSONObject(raw)
+            StoredMediaTask(
+                id = json.getString("id"),
+                url = json.getString("url"),
+                title = json.getString("title"),
+                fileName = json.getString("fileName"),
+                mimeType = json.optString("mimeType", "application/octet-stream"),
+                kind = json.optString("kind", "VIDEO"),
+                referer = json.optString("referer").takeIf { it.isNotBlank() && it != "null" },
+                userAgent = json.optString("userAgent").ifBlank { "LinkSaver Android" },
+                cookie = json.optString("cookie").takeIf { it.isNotBlank() && it != "null" },
+                status = json.optString("status", STATUS_QUEUED),
+                progress = json.optInt("progress", 0).coerceIn(0, 100),
+                downloadedBytes = json.optLong("downloadedBytes", 0L),
+                totalBytes = json.optLong("totalBytes", 0L),
+                localUri = json.optString("localUri").takeIf { it.isNotBlank() && it != "null" },
+                error = json.optString("error").takeIf { it.isNotBlank() && it != "null" }
+            )
+        }.getOrNull()
+    }
+
+    internal fun updateTask(
+        id: String,
+        status: String,
+        progress: Int,
+        downloadedBytes: Long,
+        totalBytes: Long,
+        localUri: String? = null,
+        error: String? = null
+    ) {
+        val raw = prefs.getString(TASK_PREFIX + id, null) ?: return
+        runCatching {
+            val record = JSONObject(raw)
+            record.put("status", status)
+            record.put("progress", progress.coerceIn(0, 100))
+            record.put("downloadedBytes", downloadedBytes.coerceAtLeast(0L))
+            record.put("totalBytes", totalBytes.coerceAtLeast(0L))
+            if (localUri != null) record.put("localUri", localUri)
+            if (error != null) record.put("error", error.take(300))
+            prefs.edit().putString(TASK_PREFIX + id, record.toString()).apply()
+        }
+    }
+
+    internal fun validateUrlForRedirect(raw: String) {
+        validateCandidateUrl(raw)
+    }
+
+    private fun startInternalService(taskId: String) {
+        val serviceIntent = Intent(appContext, MediaDownloadService::class.java)
+            .setAction(MediaDownloadService.ACTION_START_QUEUE)
+        runCatching {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                appContext.startForegroundService(serviceIntent)
+            } else {
+                appContext.startService(serviceIntent)
+            }
+        }.onFailure { error ->
+            updateTask(taskId, STATUS_FAILED, 0, 0L, 0L, error = "无法启动下载服务：" + error.message)
+        }
+    }
+
     private fun filenameFromContentDisposition(value: String?): String? {
         if (value.isNullOrBlank()) return null
         val encoded = Regex("""filename\*\s*=\s*UTF-8''([^;]+)""", RegexOption.IGNORE_CASE)
@@ -126,49 +231,41 @@ class DownloadRepository(private val context: Context) {
 
     private fun safeSuggestedFileName(value: String): String {
         val leaf = value.substringAfterLast('/').substringAfterLast('\\')
-        return leaf
-            .filter { it.isLetterOrDigit() || it in "._- " }
+        return leaf.filter { it.isLetterOrDigit() || it in "._- " }
             .replace(' ', '_')
             .take(120)
     }
 
-    fun tasks(): List<Task> = getIds().asReversed().mapNotNull { id ->
-        val cursor = manager.query(DownloadManager.Query().setFilterById(id)) ?: return@mapNotNull null
-        cursor.use { c ->
-            if (!c.moveToFirst()) return@mapNotNull null
-            val statusCode = c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
-            val downloaded = c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
-            val total = c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES))
-            val reason = c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON))
-            val status = when (statusCode) {
-                DownloadManager.STATUS_PENDING -> "等待中"
-                DownloadManager.STATUS_RUNNING -> "下载中"
-                DownloadManager.STATUS_PAUSED -> "已暂停"
-                DownloadManager.STATUS_SUCCESSFUL -> "已完成"
-                DownloadManager.STATUS_FAILED -> "失败（原因 $reason）"
-                else -> "未知"
+    private fun getIds(): List<String> {
+        val raw = prefs.getString(KEY_IDS, "[]") ?: "[]"
+        return runCatching {
+            val array = JSONArray(raw)
+            (0 until array.length()).mapNotNull { index ->
+                array.optString(index).takeIf { it.isNotBlank() }
             }
-            val local = runCatching { manager.getUriForDownloadedFile(id) }.getOrNull()
-            Task(
-                id = id,
-                title = prefs.getString("title_$id", "LinkSaver 文件") ?: "LinkSaver 文件",
-                status = status,
-                progress = if (total > 0) ((downloaded * 100) / total).toInt().coerceIn(0, 100) else 0,
-                downloadedBytes = downloaded,
-                totalBytes = total,
-                mimeType = prefs.getString("mime_$id", "application/octet-stream") ?: "application/octet-stream",
-                localUri = local
-            )
-        }
+        }.getOrDefault(emptyList())
     }
 
-    fun openTask(task: Task): Boolean {
-        val uri = task.localUri ?: return false
-        val intent = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, task.mimeType)
-            addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+    private fun buildFileName(candidate: MediaCandidate, extension: String): String {
+        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+        val kind = when (candidate.kind) {
+            MediaKind.IMAGE -> "image"
+            MediaKind.AUDIO -> "audio"
+            else -> "video"
         }
-        return runCatching { context.startActivity(intent); true }.getOrDefault(false)
+        val safeExtension = if (extension.startsWith(".")) extension else "." + extension
+        return "LinkSaver_" + kind + "_" + stamp + safeExtension
+    }
+
+    private fun validateCandidateUrl(raw: String) {
+        val uri = URI(raw)
+        require(uri.scheme.equals("https", true)) { "仅允许 HTTPS 媒体地址" }
+        require(uri.userInfo == null) { "媒体地址无效" }
+        val host = uri.host?.trim('[', ']')?.lowercase(Locale.ROOT)
+            ?: throw IllegalArgumentException("媒体地址缺少主机名")
+        require(host.isNotBlank()) { "媒体地址缺少主机名" }
+        require(host != "localhost" && !host.endsWith(".localhost")) { "不允许下载本机地址" }
+        require(!isPrivateIpLiteral(host)) { "不允许下载本机或内网 IP 地址" }
     }
 
     private fun isPrivateIpLiteral(host: String): Boolean {
@@ -176,8 +273,9 @@ class DownloadRepository(private val context: Context) {
         if (lower.contains(':')) {
             val address = runCatching { InetAddress.getByName(lower) }.getOrNull() ?: return true
             val bytes = address.address.map { it.toInt() and 0xff }
-            if (address.isAnyLocalAddress || address.isLoopbackAddress || address.isLinkLocalAddress || address.isSiteLocalAddress || address.isMulticastAddress) return true
-            // IPv6 unique-local fc00::/7 and deprecated site-local fec0::/10.
+            if (address.isAnyLocalAddress || address.isLoopbackAddress || address.isLinkLocalAddress ||
+                address.isSiteLocalAddress || address.isMulticastAddress
+            ) return true
             if (bytes.isNotEmpty() && (bytes[0] and 0xfe) == 0xfc) return true
             if (bytes.size >= 2 && bytes[0] == 0xfe && (bytes[1] and 0xc0) == 0xc0) return true
             return false
@@ -197,37 +295,15 @@ class DownloadRepository(private val context: Context) {
             (a == 100 && b in 64..127) || a >= 224
     }
 
-    private fun getIds(): List<Long> {
-        val raw = prefs.getString(KEY_IDS, "[]") ?: "[]"
-        return runCatching {
-            val array = JSONArray(raw)
-            (0 until array.length()).mapNotNull { array.optLong(it).takeIf { id -> id > 0 } }
-        }.getOrDefault(emptyList())
-    }
-
-    private fun buildFileName(candidate: MediaCandidate, extension: String): String {
-        val platform = "LinkSaver"
-        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-        val kind = when (candidate.kind) {
-            MediaKind.IMAGE -> "image"
-            MediaKind.AUDIO -> "audio"
-            else -> "video"
-        }
-        return "${platform}_${kind}_$stamp$extension"
-    }
-
-    private fun validateCandidateUrl(raw: String) {
-        val uri = URI(raw)
-        require(uri.scheme.equals("https", true)) { "仅允许 HTTPS 媒体地址" }
-        require(uri.userInfo == null) { "媒体地址无效" }
-        val host = uri.host?.trim('[', ']')?.lowercase(Locale.ROOT)
-            ?: throw IllegalArgumentException("媒体地址缺少主机名")
-        require(host.isNotBlank()) { "媒体地址缺少主机名" }
-        require(host != "localhost" && !host.endsWith(".localhost")) { "不允许下载本机地址" }
-        require(!isPrivateIpLiteral(host)) { "不允许下载本机或内网 IP 地址" }
-    }
-
     companion object {
+        internal const val STATUS_QUEUED = "等待中"
+        internal const val STATUS_RUNNING = "下载中"
+        internal const val STATUS_SUCCEEDED = "已完成"
+        internal const val STATUS_FAILED = "失败"
         private const val KEY_IDS = "ids"
+        private const val TASK_PREFIX = "task_"
+        private const val MAX_TASKS = 100
+        private val IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp", "gif", "avif", "bmp")
+        private val AUDIO_EXTENSIONS = setOf("mp3", "m4a", "aac", "ogg", "opus", "wav", "flac")
     }
 }

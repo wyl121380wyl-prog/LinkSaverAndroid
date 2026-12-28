@@ -445,7 +445,7 @@ class HelloTikWebActivity : ComponentActivity() {
                             userAgentOverride = webView.settings.userAgentString
                         )
                     }.onSuccess {
-                        status.text = "已加入 Android 下载队列，可返回 LinkSaver 的「下载」页查看进度。"
+                        status.text = "已加入 LinkSaver 内置下载队列，可返回「下载」页查看进度。"
                         Toast.makeText(this@HelloTikWebActivity, "已加入下载队列", Toast.LENGTH_SHORT).show()
                     }.onFailure {
                         status.text = "下载任务创建失败：${it.message}"
@@ -506,7 +506,7 @@ class HelloTikWebActivity : ComponentActivity() {
                 userAgent = userAgent
             )
         }.onSuccess {
-            status.text = "下载任务已交给 Android 系统，返回 LinkSaver 的“下载”页可查看进度。"
+            status.text = "下载任务已交给 LinkSaver 内置下载引擎，返回「下载」页可查看进度。"
             Toast.makeText(this, "已加入下载队列", Toast.LENGTH_SHORT).show()
         }.onFailure {
             status.text = "创建下载任务失败：${it.message}"
