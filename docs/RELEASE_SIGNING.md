@@ -1,6 +1,6 @@
 # LinkSaver Release Signing
 
-The Android release build is signed with a dedicated RSA release keystore. The private keystore is never committed to this repository.
+The Android release build is signed with a dedicated RSA 4096-bit PKCS12 release keystore. The private keystore is never committed to this repository.
 
 ## GitHub Actions secrets
 
@@ -11,7 +11,7 @@ Add these four repository secrets under **Settings → Secrets and variables →
 - `LINKSAVER_KEY_ALIAS`: `linksaver-release`.
 - `LINKSAVER_KEY_PASSWORD`: same password as the store password.
 
-Keep the original `LinkSaver-release.jks` and its password in secure, separate backups. Losing this key prevents future in-place updates for users who installed an APK signed by it. Never rotate it for an ordinary app update.
+Keep the original `LinkSaver-release.p12` and its password in secure, separate backups. Losing this key prevents future in-place updates for users who installed an APK signed by it. Never rotate it for an ordinary app update.
 
 ## Publish a release
 
