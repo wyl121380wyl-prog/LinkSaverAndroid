@@ -1,0 +1,35 @@
+name: Sanitize commit identity before public release
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: write
+
+jobs:
+  sanitize:
+    if: contains(github.event.head_commit.message, '[sanitize-commits]')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out complete history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Replace historical commit author and committer identities
+        env:
+          BOT_NAME: github-actions[bot]
+          BOT_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+        run: |
+          set -euo pipefail
+          git config user.name "$BOT_NAME"
+          git config user.email "$BOT_EMAIL"
+          git filter-branch --force --env-filter '
+            export GIT_AUTHOR_NAME="$BOT_NAME"
+            export GIT_AUTHOR_EMAIL="$BOT_EMAIL"
+            export GIT_COMMITTER_NAME="$BOT_NAME"
+            export GIT_COMMITTER_EMAIL="$BOT_EMAIL"
+          ' -- --all
+          git push --force origin refs/heads/main:refs/heads/main
