@@ -19,6 +19,7 @@ import dev.chrisbanes.haze.rememberHazeState
 import dev.chrisbanes.haze.glass.GlassStyle
 import dev.chrisbanes.haze.glass.hazeGlass
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -494,12 +495,19 @@ private fun LinkSaverApp(sharedText: String) {
             hazeState = hazeState,
             modifier = Modifier.align(Alignment.TopCenter)
         )
-        GlassBottomBar(
-            hazeState = hazeState,
-            selected = activeTab,
-            onSelected = { activeTab = it },
+        val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+        AnimatedVisibility(
+            visible = !imeVisible,
+            enter = fadeIn(tween(150)) + slideInVertically(tween(210)) { height -> height / 2 },
+            exit = fadeOut(tween(105)) + slideOutVertically(tween(165)) { height -> height / 2 },
             modifier = Modifier.align(Alignment.BottomCenter)
-        )
+        ) {
+            GlassBottomBar(
+                hazeState = hazeState,
+                selected = activeTab,
+                onSelected = { activeTab = it }
+            )
+        }
     }
 
     if (showUpdatePrompt && latestRelease != null) {
@@ -687,7 +695,6 @@ private fun GlassBottomBar(
             .fillMaxWidth()
             .navigationBarsPadding()
             .displayCutoutPadding()
-            .imePadding()
             .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 9.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -1038,25 +1045,36 @@ private fun HomeScreen(
                     OutlinedTextField(
                         value = input,
                         onValueChange = onInput,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color(0xFFF9FBFF)),
+                        label = {
+                            Text("分享链接 / 分享文案", fontSize = 12.sp)
+                        },
                         minLines = 3,
                         maxLines = 5,
                         placeholder = {
                             Text(
                                 "粘贴抖音、小红书、B站等平台分享文案或媒体直链…",
-                                color = Color(0xFF65718D),
+                                color = Color(0xFF64748B),
                                 fontSize = 13.sp
                             )
                         },
                         shape = RoundedCornerShape(14.dp),
                         colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = Color(0xFF1D2745),
-                            unfocusedTextColor = Color(0xFF1D2745),
-                            focusedPlaceholderColor = Color(0xFF65718D),
-                            unfocusedPlaceholderColor = Color(0xFF65718D),
-                            focusedBorderColor = Forest,
-                            unfocusedBorderColor = Color(0xFFB8C7E5),
-                            cursorColor = Forest
+                            focusedContainerColor = Color(0xFFF9FBFF),
+                            unfocusedContainerColor = Color(0xFFF9FBFF),
+                            disabledContainerColor = Color(0xFFF1F5FB),
+                            focusedTextColor = Color(0xFF17233D),
+                            unfocusedTextColor = Color(0xFF17233D),
+                            focusedPlaceholderColor = Color(0xFF64748B),
+                            unfocusedPlaceholderColor = Color(0xFF64748B),
+                            focusedLabelColor = Color(0xFF315FC6),
+                            unfocusedLabelColor = Color(0xFF53627A),
+                            focusedBorderColor = Color(0xFF315FC6),
+                            unfocusedBorderColor = Color(0xFFB8C5D9),
+                            cursorColor = Color(0xFF315FC6)
                         )
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
