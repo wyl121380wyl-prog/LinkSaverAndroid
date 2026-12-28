@@ -500,11 +500,11 @@ private fun SettingsScreen() {
         Text("设置与说明", color = Ink, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
         Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
             Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("LinkSaver Android 1.2.0 实验版", fontWeight = FontWeight.Bold, color = Ink)
-                Text("抖音解析已改为 Android 原生 HTTPS 请求：展开分享短链，调用公开作品详情接口，提取并探测媒体地址，结果直接显示在 LinkSaver。本流程不启动 WebView、不打开抖音访客页，也不跳转 HelloTik。其他平台仍是实验性入口。", color = Muted, fontSize = 12.sp)
+                Text("LinkSaver Android 1.3.0 实验版", fontWeight = FontWeight.Bold, color = Ink)
+                Text("抖音解析采用 Android 原生 HTTPS 请求：桌面/移动 UA 双路展开短链，依次尝试网页详情、旧 iteminfo、App 详情及分享页 SSR 数据，兼容 aweme_detail 与 item_list 返回结构。结果直接显示在 LinkSaver，不启动 WebView、不打开访客页。", color = Muted, fontSize = 12.sp)
                 Divider()
                 Text("隐私", fontWeight = FontWeight.Bold, color = Ink)
-                Text("抖音解析直接请求公开详情接口，不导入抖音登录 Cookie，不伪造签名、不绕过验证码或访问受限作品。接口不可用时会在本页显示失败原因，不会回退到访客网页。", color = Muted, fontSize = 12.sp)
+                Text("抖音解析只请求公开详情数据，不导入抖音登录 Cookie，不伪造签名或绕过验证码。若接口受限，会在本页给出失败阶段和 HTTP/响应形态，不会回退到访客网页。", color = Muted, fontSize = 12.sp)
                 Divider()
                 Text("平台支持", fontWeight = FontWeight.Bold, color = Ink)
                 Text("当前实验重点是抖音单条公开视频：短链展开、公开详情请求、bit_rate 多画质提取和媒体响应检查。小红书、B站、微博和快手暂未完成同等级原生解析。", color = Muted, fontSize = 12.sp)
