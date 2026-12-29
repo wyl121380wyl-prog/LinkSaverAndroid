@@ -1303,6 +1303,8 @@ private fun DownloadListScreen(
     libraryMode: Boolean = false
 ) {
     val visibleTasks = if (libraryMode) tasks.filter { it.status == "已完成" } else tasks
+    var deleteTarget by remember { mutableStateOf<DownloadRepository.Task?>(null) }
+    var deleteError by remember { mutableStateOf<String?>(null) }
     Column(
         Modifier.fillMaxSize().padding(start = 16.dp, top = 98.dp, end = 16.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -1335,12 +1337,100 @@ private fun DownloadListScreen(
                                 Text("${task.progress}% · ${formatBytes(task.downloadedBytes)} / ${formatBytes(task.totalBytes)}", color = Muted, fontSize = 10.sp)
                             }
                             if (task.status == "已完成" && task.localUri != null) {
-                                TextButton(onClick = { repository.openTask(task) }) { Text("打开文件") }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(9.dp, Alignment.End),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    GlassFileActionButton(
+                                        label = "打开文件",
+                                        onClick = { repository.openTask(task) }
+                                    )
+                                    GlassFileActionButton(
+                                        label = "删除文件",
+                                        destructive = true,
+                                        onClick = { deleteError = null; deleteTarget = task }
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
+        }
+    }
+
+    deleteTarget?.let { task ->
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            title = { Text("删除本地文件？", color = Ink, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("将从设备存储中永久删除：", color = Muted)
+                    Text(task.title, color = Ink, fontWeight = FontWeight.SemiBold)
+                    Text("删除后无法通过 LinkSaver 恢复。", color = Muted, fontSize = 12.sp)
+                    deleteError?.let { Text(it, color = Color(0xFFB33A3A), fontSize = 12.sp) }
+                }
+            },
+            confirmButton = {
+                GlassFileActionButton(
+                    label = "确认删除",
+                    destructive = true,
+                    onClick = {
+                        val deleted = repository.deleteTask(task)
+                        if (deleted) {
+                            deleteTarget = null
+                            onRefresh()
+                        } else {
+                            deleteError = "删除失败，文件可能已被移动、删除或系统拒绝访问。"
+                            onRefresh()
+                        }
+                    }
+                )
+            },
+            dismissButton = {
+                GlassFileActionButton(label = "取消", onClick = { deleteTarget = null })
+            },
+            containerColor = Color(0xFFF7F9FF),
+            shape = RoundedCornerShape(24.dp)
+        )
+    }
+}
+
+@Composable
+private fun GlassFileActionButton(
+    label: String,
+    onClick: () -> Unit,
+    destructive: Boolean = false
+) {
+    val shape = RoundedCornerShape(18.dp)
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    Surface(
+        modifier = Modifier
+            .height(42.dp)
+            .clip(shape)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
+        shape = shape,
+        color = if (destructive) Color(0xFFFFF0F0).copy(alpha = if (pressed) 0.96f else 0.84f)
+            else Color(0xFFEAF2FF).copy(alpha = if (pressed) 0.98f else 0.88f),
+        border = androidx.compose.foundation.BorderStroke(
+            1.dp,
+            if (destructive) Color(0xFFE6A5A5).copy(alpha = 0.52f)
+            else Color.White.copy(alpha = 0.92f)
+        ),
+        shadowElevation = if (pressed) 1.dp else 3.dp
+    ) {
+        Box(
+            modifier = Modifier.padding(horizontal = 15.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                label,
+                color = if (destructive) Color(0xFFB33A3A) else Color(0xFF315B9D),
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 12.sp
+            )
         }
     }
 }

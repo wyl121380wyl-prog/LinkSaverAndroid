@@ -150,6 +150,25 @@ class DownloadRepository(private val context: Context) {
         return runCatching { appContext.startActivity(intent); true }.getOrDefault(false)
     }
 
+    /**
+     * Deletes the media file created by LinkSaver and then removes its download record.
+     * The saved URI is an app-owned MediaStore item, so no broad storage permission is needed.
+     */
+    fun deleteTask(task: Task): Boolean {
+        if (task.status != STATUS_SUCCEEDED) return false
+        val uri = task.localUri ?: return false
+        val deletedRows = runCatching { appContext.contentResolver.delete(uri, null, null) }
+            .getOrDefault(0)
+        if (deletedRows <= 0) return false
+
+        val remainingIds = getIds().filterNot { it == task.id }
+        prefs.edit()
+            .remove(TASK_PREFIX + task.id)
+            .putString(KEY_IDS, JSONArray(remainingIds).toString())
+            .apply()
+        return true
+    }
+
     internal fun nextPendingTask(): StoredMediaTask? =
         getIds().asSequence()
             .mapNotNull(::getStoredTask)
