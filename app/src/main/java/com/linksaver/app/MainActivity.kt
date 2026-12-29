@@ -138,6 +138,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // Keep the system status bar transparent so the in-app glass fade remains visible behind its icons.
+        window.statusBarColor = android.graphics.Color.TRANSPARENT
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             window.isNavigationBarContrastEnforced = false
             window.isStatusBarContrastEnforced = false
@@ -485,6 +487,10 @@ private fun LinkSaverApp(sharedText: String) {
             }
         }
         }
+        StatusBarGlass(
+            hazeState = hazeState,
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
         GlassHeader(
             hazeState = hazeState,
             modifier = Modifier.align(Alignment.TopCenter)
@@ -588,6 +594,56 @@ private fun SoftGlassBackdrop() {
             radius = size.minDimension * 0.62f,
             center = Offset(size.width * 0.92f, size.height * 0.80f)
         )
+    }
+}
+
+@Composable
+private fun StatusBarGlass(
+    hazeState: HazeState,
+    modifier: Modifier = Modifier
+) {
+    // A transparent Haze surface blurs scrolling content under the system status bar.
+    // The following vertical tint fades away instead of forming a hard white strip.
+    val glassStyle = remember {
+        GlassStyle.clear.then {
+            backgroundColor(Color.Transparent)
+            tint(Color(0xFFEAF3FF).copy(alpha = 0.025f))
+            specularIntensity(0.28f)
+            ambientResponse(0.22f)
+            edgeSoftness(10.dp)
+            shape(RoundedCornerShape(0.dp))
+            edgeShadow(Color.Transparent)
+            edgeOutline(Color.Transparent, 0.dp)
+            rimHighlight(0.16f, 1.dp, 0.06f)
+            chromaticAberrationStrength(0.025f)
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(152.dp)
+    ) {
+        Box(
+            Modifier
+                .matchParentSize()
+                .hazeGlass(
+                    input = HazeInput.Sources(hazeState),
+                    style = glassStyle
+                )
+        )
+        Canvas(Modifier.matchParentSize()) {
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colorStops = arrayOf(
+                        0.0f to Color(0xFFEAF2FF).copy(alpha = 0.34f),
+                        0.20f to Color(0xFFEDF3FF).copy(alpha = 0.24f),
+                        0.52f to Color(0xFFF2F5FF).copy(alpha = 0.10f),
+                        1.0f to Color.Transparent
+                    )
+                )
+            )
+        }
     }
 }
 
