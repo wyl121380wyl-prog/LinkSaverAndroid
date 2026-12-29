@@ -1,6 +1,7 @@
 package com.linksaver.app
 
 import android.app.DownloadManager
+import android.graphics.BitmapFactory
 import android.content.ClipboardManager
 import android.net.Uri
 import android.provider.Settings
@@ -39,6 +40,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -99,6 +101,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
@@ -178,6 +185,30 @@ class MainActivity : ComponentActivity() {
         }
         val clip = intent.clipData?.getItemAt(0)?.coerceToText(this)?.toString()
         return shared?.takeIf { it.isNotBlank() } ?: clip.orEmpty()
+    }
+}
+
+@Composable
+private fun IconSprite(
+    index: Int,
+    modifier: Modifier = Modifier,
+    tint: Color? = null
+) {
+    val context = LocalContext.current
+    val sprite = remember(context) {
+        BitmapFactory.decodeResource(context.resources, R.drawable.linksaver_icon_sprite).asImageBitmap()
+    }
+    val safeIndex = index.coerceIn(0, 20)
+    Canvas(modifier) {
+        val sourceOffset = IntOffset((safeIndex % 6) * 112, (safeIndex / 6) * 112)
+        drawImage(
+            image = sprite,
+            srcOffset = sourceOffset,
+            srcSize = IntSize(112, 112),
+            dstOffset = IntOffset.Zero,
+            dstSize = IntSize(size.width.toInt(), size.height.toInt()),
+            colorFilter = tint?.let { ColorFilter.tint(it) }
+        )
     }
 }
 
@@ -672,11 +703,11 @@ private fun GlassHeader(
                         ),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        "LN",
-                        color = Color.White,
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 16.sp
+                    Image(
+                        painter = painterResource(R.drawable.ic_linksaver_foreground_bitmap),
+                        contentDescription = null,
+                        modifier = Modifier.fillMaxSize().padding(2.dp),
+                        contentScale = ContentScale.Fit
                     )
                 }
                 Spacer(Modifier.width(12.dp))
@@ -717,7 +748,6 @@ private fun GlassBottomBar(
     modifier: Modifier = Modifier
 ) {
     val labels = listOf("首页", "下载", "媒体库", "设置")
-    val symbols = listOf("⌂", "↓", "▦", "⚙")
     val barInteraction = remember { MutableInteractionSource() }
     val shape = RoundedCornerShape(30.dp)
 
@@ -873,11 +903,10 @@ private fun GlassBottomBar(
                             label = "tab-content-$index"
                         ) { active ->
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(
-                                    symbols[index],
-                                    color = if (active) Color(0xFF2D62C7) else Color(0xFF53627D),
-                                    fontSize = if (active) 23.sp else 22.sp,
-                                    fontWeight = FontWeight.Bold
+                                IconSprite(
+                                    index = 17 + index,
+                                    modifier = Modifier.size(if (active) 29.dp else 27.dp),
+                                    tint = if (active) Color(0xFF2D62C7) else Color(0xFF53627D)
                                 )
                                 Text(
                                     label,
@@ -1174,10 +1203,32 @@ private fun HomeScreen(
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("首批平台", color = Ink, fontWeight = FontWeight.Bold)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("抖音", "小红书", "哔哩哔哩", "微博", "快手").forEach { name ->
-                        Surface(color = Color.White, shape = RoundedCornerShape(12.dp)) {
-                            Text(name, modifier = Modifier.padding(horizontal = 9.dp, vertical = 8.dp), color = Ink, fontSize = 10.sp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    listOf(
+                        0 to "抖音",
+                        1 to "小红书",
+                        2 to "哔哩哔哩",
+                        3 to "快手",
+                        4 to "微博"
+                    ).forEach { (iconIndex, name) ->
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            IconSprite(iconIndex, modifier = Modifier.size(42.dp))
+                            Text(
+                                name,
+                                color = Ink,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                            )
                         }
                     }
                 }
@@ -1289,7 +1340,15 @@ private fun CandidateCard(
             if (markedWatermark) {
                 Text("平台数据标记此资源可能带水印；仍可下载。此标记只作提示，不影响下载入口。", color = Color(0xFFB45A32), fontSize = 11.sp)
             }
-            Button(onClick = onDownload, modifier = Modifier.fillMaxWidth()) { Text(actionLabel) }
+            Button(onClick = onDownload, modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    IconSprite(5, modifier = Modifier.size(25.dp))
+                    Text(actionLabel)
+                }
+            }
         }
     }
 }
@@ -1425,12 +1484,23 @@ private fun GlassFileActionButton(
             modifier = Modifier.padding(horizontal = 15.dp),
             contentAlignment = Alignment.Center
         ) {
-            Text(
-                label,
-                color = if (destructive) Color(0xFFB33A3A) else Color(0xFF315B9D),
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 12.sp
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                val iconIndex = when {
+                    destructive || label.contains("删除") -> 8
+                    label.contains("打开") -> 6
+                    else -> -1
+                }
+                if (iconIndex >= 0) IconSprite(iconIndex, modifier = Modifier.size(24.dp))
+                Text(
+                    label,
+                    color = if (destructive) Color(0xFFB33A3A) else Color(0xFF315B9D),
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 12.sp
+                )
+            }
         }
     }
 }
