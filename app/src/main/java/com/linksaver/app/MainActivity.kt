@@ -1,7 +1,6 @@
 package com.linksaver.app
 
 import android.app.DownloadManager
-import android.graphics.BitmapFactory
 import android.content.ClipboardManager
 import android.net.Uri
 import android.provider.Settings
@@ -101,11 +100,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
@@ -194,22 +189,27 @@ private fun IconSprite(
     modifier: Modifier = Modifier,
     tint: Color? = null
 ) {
-    val context = LocalContext.current
-    val sprite = remember(context) {
-        BitmapFactory.decodeResource(context.resources, R.drawable.linksaver_icon_sprite).asImageBitmap()
+    val iconRes = when (index) {
+        0 -> R.drawable.ic_platform_douyin
+        1 -> R.drawable.ic_platform_xiaohongshu
+        2 -> R.drawable.ic_platform_bilibili
+        3 -> R.drawable.ic_platform_kuaishou
+        4 -> R.drawable.ic_platform_weibo
+        5 -> R.drawable.ic_action_download
+        6 -> R.drawable.ic_action_play
+        7 -> R.drawable.ic_action_image
+        8 -> R.drawable.ic_action_delete
+        17 -> R.drawable.ic_nav_home
+        18 -> R.drawable.ic_nav_download
+        19 -> R.drawable.ic_nav_library
+        else -> R.drawable.ic_nav_settings
     }
-    val safeIndex = index.coerceIn(0, 20)
-    Canvas(modifier) {
-        val sourceOffset = IntOffset((safeIndex % 6) * 112, (safeIndex / 6) * 112)
-        drawImage(
-            image = sprite,
-            srcOffset = sourceOffset,
-            srcSize = IntSize(112, 112),
-            dstOffset = IntOffset.Zero,
-            dstSize = IntSize(size.width.toInt(), size.height.toInt()),
-            colorFilter = tint?.let { ColorFilter.tint(it) }
-        )
-    }
+    androidx.compose.material3.Icon(
+        painter = painterResource(iconRes),
+        contentDescription = null,
+        modifier = modifier,
+        tint = tint ?: Color.Unspecified
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -704,7 +704,7 @@ private fun GlassHeader(
                     contentAlignment = Alignment.Center
                 ) {
                     Image(
-                        painter = painterResource(R.drawable.ic_linksaver_foreground_bitmap),
+                        painter = painterResource(R.drawable.ic_linksaver_mark),
                         contentDescription = null,
                         modifier = Modifier.fillMaxSize().padding(2.dp),
                         contentScale = ContentScale.Fit
