@@ -336,15 +336,7 @@ private fun LinkSaverApp(sharedText: String) {
             Scaffold(
                 modifier = Modifier.fillMaxSize(),
                 containerColor = Color.Transparent,
-                contentWindowInsets = WindowInsets(0, 0, 0, 0),
-                topBar = {
-                    Spacer(
-                        Modifier
-                            .statusBarsPadding()
-                            .displayCutoutPadding()
-                            .height(86.dp)
-                    )
-                }
+                contentWindowInsets = WindowInsets(0, 0, 0, 0)
             ) { scaffoldPadding ->
                 Box(
                     Modifier.fillMaxSize()
@@ -606,21 +598,25 @@ private fun GlassHeader(
 ) {
     val shape = RoundedCornerShape(28.dp)
     val glassStyle = remember {
-        GlassStyle.regular.then {
-            tint(Color.White.copy(alpha = 0.055f))
-            specularIntensity(1.0f)
-            ambientResponse(0.62f)
-            edgeSoftness(5.dp)
+        GlassStyle.clear.then {
+            backgroundColor(Color.Transparent)
+            tint(Color(0xFFEAF3FF).copy(alpha = 0.045f))
+            specularIntensity(0.72f)
+            ambientResponse(0.34f)
+            edgeSoftness(4.dp)
             shape(shape)
-            chromaticAberrationStrength(0.16f)
+            chromaticAberrationStrength(0.075f)
+            edgeShadow(Color.Transparent)
+            edgeOutline(Color.Transparent, 0.dp)
+            rimHighlight(0.52f, 1.dp, 0.18f)
         }
     }
     val shimmerTransition = rememberInfiniteTransition(label = "header-glass-shimmer")
     val shimmerProgress by shimmerTransition.animateFloat(
-        initialValue = -0.55f,
-        targetValue = 1.55f,
+        initialValue = -0.45f,
+        targetValue = 1.45f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 7200, easing = LinearEasing),
+            animation = tween(durationMillis = 8200, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
         label = "header-glass-shimmer-progress"
@@ -641,11 +637,9 @@ private fun GlassHeader(
                 .widthIn(max = 760.dp)
                 .fillMaxWidth()
                 .height(headerHeight)
-                .shadow(26.dp, shape, clip = false)
+                .shadow(18.dp, shape, clip = false)
                 .clip(shape)
         ) {
-            // Haze samples the live backdrop; the extra layers below provide a thicker,
-            // more tactile edge and a restrained moving specular highlight.
             Box(
                 Modifier
                     .matchParentSize()
@@ -654,84 +648,39 @@ private fun GlassHeader(
                         style = glassStyle
                     )
             )
+
+            // Keep the backdrop legible. Haze provides the real refraction/blur;
+            // this canvas adds only a low-energy moving highlight, not a solid tint.
             Canvas(Modifier.matchParentSize()) {
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        colors = listOf(
-                            Color.White.copy(alpha = 0.30f),
-                            Color(0xFFE7F1FF).copy(alpha = 0.13f),
-                            Color(0xFFC8D9FF).copy(alpha = 0.09f),
-                            Color.White.copy(alpha = 0.18f)
-                        )
-                    )
-                )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            Color.White.copy(alpha = 0.36f),
-                            Color(0xFFBFE3FF).copy(alpha = 0.10f),
-                            Color.Transparent
-                        ),
-                        center = Offset(size.width * 0.12f, size.height * 0.05f),
-                        radius = size.width * 0.62f
-                    ),
-                    radius = size.width * 0.62f,
-                    center = Offset(size.width * 0.12f, size.height * 0.05f)
-                )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            Color(0xFFB8C5FF).copy(alpha = 0.22f),
-                            Color.Transparent
-                        ),
-                        center = Offset(size.width * 0.93f, size.height * 0.92f),
-                        radius = size.width * 0.44f
-                    ),
-                    radius = size.width * 0.44f,
-                    center = Offset(size.width * 0.93f, size.height * 0.92f)
-                )
                 drawRect(
                     brush = Brush.linearGradient(
                         colors = listOf(
                             Color.Transparent,
-                            Color.White.copy(alpha = 0.04f),
-                            Color.White.copy(alpha = 0.23f),
-                            Color.White.copy(alpha = 0.07f),
+                            Color.White.copy(alpha = 0.025f),
+                            Color.White.copy(alpha = 0.105f),
+                            Color.White.copy(alpha = 0.025f),
                             Color.Transparent
                         ),
                         start = Offset(size.width * shimmerProgress, 0f),
-                        end = Offset(size.width * (shimmerProgress + 0.32f), size.height)
+                        end = Offset(size.width * (shimmerProgress + 0.22f), size.height)
                     )
                 )
                 drawLine(
                     brush = Brush.horizontalGradient(
                         colors = listOf(
-                            Color.White.copy(alpha = 0.10f),
-                            Color.White.copy(alpha = 0.92f),
-                            Color.White.copy(alpha = 0.40f),
-                            Color.White.copy(alpha = 0.82f),
-                            Color.White.copy(alpha = 0.10f)
-                        )
-                    ),
-                    start = Offset(28.dp.toPx(), 1.2.dp.toPx()),
-                    end = Offset(size.width - 28.dp.toPx(), 1.2.dp.toPx()),
-                    strokeWidth = 1.3.dp.toPx()
-                )
-                drawLine(
-                    brush = Brush.horizontalGradient(
-                        colors = listOf(
                             Color.Transparent,
-                            Color(0xFF8AB7FF).copy(alpha = 0.28f),
-                            Color.White.copy(alpha = 0.46f),
-                            Color(0xFFA69BFF).copy(alpha = 0.28f),
+                            Color.White.copy(alpha = 0.58f),
+                            Color.White.copy(alpha = 0.26f),
+                            Color.White.copy(alpha = 0.50f),
                             Color.Transparent
                         )
                     ),
-                    start = Offset(26.dp.toPx(), size.height - 1.2.dp.toPx()),
-                    end = Offset(size.width - 26.dp.toPx(), size.height - 1.2.dp.toPx()),
-                    strokeWidth = 1.4.dp.toPx()
+                    start = Offset(30.dp.toPx(), 1.dp.toPx()),
+                    end = Offset(size.width - 30.dp.toPx(), 1.dp.toPx()),
+                    strokeWidth = 1.dp.toPx()
                 )
             }
+
             Row(
                 modifier = Modifier
                     .fillMaxSize()
@@ -741,7 +690,7 @@ private fun GlassHeader(
                 Box(
                     modifier = Modifier
                         .size(46.dp)
-                        .shadow(8.dp, RoundedCornerShape(16.dp), clip = false)
+                        .shadow(6.dp, RoundedCornerShape(16.dp), clip = false)
                         .clip(RoundedCornerShape(16.dp))
                         .background(
                             Brush.linearGradient(
@@ -755,7 +704,7 @@ private fun GlassHeader(
                         .border(
                             1.dp,
                             Brush.verticalGradient(
-                                listOf(Color.White.copy(alpha = 0.98f), Color.White.copy(alpha = 0.38f))
+                                listOf(Color.White.copy(alpha = 0.92f), Color.White.copy(alpha = 0.28f))
                             ),
                             RoundedCornerShape(16.dp)
                         ),
@@ -996,43 +945,30 @@ private fun GlassActionButton(
         animationSpec = spring(dampingRatio = 0.56f, stiffness = 600f),
         label = "glass-button-press"
     )
-    val fill = if (primary) {
-        Brush.linearGradient(
-            listOf(
-                Color(0xFF5878E8).copy(alpha = 0.40f),
-                Color(0xFF397FEA).copy(alpha = 0.34f),
-                Color(0xFF5A9FF0).copy(alpha = 0.32f)
-            )
-        )
-    } else {
-        Brush.verticalGradient(
-            listOf(
-                Color.White.copy(alpha = 0.32f),
-                Color(0xFFEFF5FF).copy(alpha = 0.24f),
-                Color(0xFFDDE9FF).copy(alpha = 0.20f)
-            )
-        )
-    }
     val glassStyle = remember(primary) {
-        (if (primary) GlassStyle.clear else GlassStyle.regular).then {
+        GlassStyle.clear.then {
+            backgroundColor(Color.Transparent)
             tint(
-                if (primary) Color(0xFF4A84F0).copy(alpha = 0.15f)
-                else Color.White.copy(alpha = 0.11f)
+                if (primary) Color(0xFFAED0FF).copy(alpha = 0.15f)
+                else Color.White.copy(alpha = 0.14f)
             )
-            specularIntensity(0.98f)
-            ambientResponse(0.48f)
-            edgeSoftness(7.dp)
+            specularIntensity(0.72f)
+            ambientResponse(0.36f)
+            edgeSoftness(3.dp)
             shape(shape)
-            chromaticAberrationStrength(0.10f)
+            chromaticAberrationStrength(0.075f)
+            edgeShadow(Color.Transparent)
+            edgeOutline(Color.Transparent, 0.dp)
+            rimHighlight(0.58f, 0.85.dp, 0.12f)
             pressed {
-                lightingIntensity(1f)
-                refractionMultiplier(1.06f)
-                whitePointDelta(0.04f)
-                scale(0.97f)
+                lightingIntensity(0.92f)
+                refractionMultiplier(1.04f)
+                whitePointDelta(0.035f)
+                scale(0.98f)
             }
-            interactionLightRadiusFraction(0.86f)
+            interactionLightRadiusFraction(0.82f)
             interactionPositionAnimationSpec(
-                spring(dampingRatio = 0.80f, stiffness = 320f)
+                spring(dampingRatio = 0.82f, stiffness = 330f)
             )
         }
     }
@@ -1044,17 +980,12 @@ private fun GlassActionButton(
                 scaleX = pressScale
                 scaleY = pressScale
             }
-            .shadow(if (primary) 13.dp else 9.dp, shape, clip = false)
+            .shadow(if (primary) 10.dp else 7.dp, shape, clip = false)
+            .clip(shape)
             .hazeGlass(
                 input = HazeInput.Sources(hazeState),
                 style = glassStyle,
                 interactionSource = interaction
-            )
-            .background(fill, shape)
-            .border(
-                1.dp,
-                Color.White.copy(alpha = if (primary) 0.76f else 0.84f),
-                shape
             )
             .clickable(
                 interactionSource = interaction,
@@ -1065,17 +996,18 @@ private fun GlassActionButton(
             .padding(horizontal = 8.dp),
         contentAlignment = Alignment.Center
     ) {
+        // A narrow internal specular line replaces the old full white border.
         Box(
             Modifier
-                .fillMaxWidth()
+                .fillMaxWidth(0.76f)
                 .height(1.dp)
                 .align(Alignment.TopCenter)
                 .background(
                     Brush.horizontalGradient(
                         listOf(
                             Color.Transparent,
-                            Color.White.copy(alpha = 0.98f),
-                            Color.White.copy(alpha = 0.56f),
+                            Color.White.copy(alpha = 0.70f),
+                            Color.White.copy(alpha = 0.42f),
                             Color.Transparent
                         )
                     )
@@ -1087,8 +1019,9 @@ private fun GlassActionButton(
         ) {
             Text(
                 symbol,
-                color = if (primary) Color.White else Color(0xFF4265B5),
-                fontSize = 21.sp
+                color = if (primary) Color.White else Color(0xFF315A9E),
+                fontSize = 21.sp,
+                fontWeight = FontWeight.SemiBold
             )
             Spacer(Modifier.width(7.dp))
             Text(
@@ -1122,7 +1055,7 @@ private fun HomeScreen(
         modifier = Modifier.fillMaxSize().imePadding(),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(
             start = 16.dp,
-            top = 16.dp,
+            top = 122.dp,
             end = 16.dp,
             bottom = 160.dp
         ),
@@ -1361,7 +1294,10 @@ private fun DownloadListScreen(
     libraryMode: Boolean = false
 ) {
     val visibleTasks = if (libraryMode) tasks.filter { it.status == "已完成" } else tasks
-    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(
+        Modifier.fillMaxSize().padding(start = 16.dp, top = 122.dp, end = 16.dp, bottom = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
             Column {
                 Text(title, color = Ink, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
@@ -1412,7 +1348,7 @@ private fun SettingsScreen(
     Column(
         Modifier.fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(start = 18.dp, top = 18.dp, end = 18.dp, bottom = 132.dp),
+            .padding(start = 18.dp, top = 122.dp, end = 18.dp, bottom = 132.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text("设置与说明", color = Ink, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
