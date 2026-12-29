@@ -6,7 +6,7 @@ import java.util.Locale
 /** Supported platform identities. Dedicated parsers are currently implemented only for Douyin. */
 enum class Platform(val label: String, val domains: Set<String>) {
     DOUYIN("抖音", setOf("douyin.com", "iesdouyin.com", "v.douyin.com", "iesdouyin.com", "snssdk.com")),
-    XIAOHONGSHU("小红书", setOf("xiaohongshu.com", "xhslink.com")),
+    XIAOHONGSHU("小红书", setOf("xiaohongshu.com", "xhslink.com", "xhslink.cn")),
     BILIBILI("哔哩哔哩", setOf("bilibili.com", "b23.tv", "bili2233.cn")),
     WEIBO("微博", setOf("weibo.com", "weibo.cn", "weibo.com.cn", "t.cn")),
     KUAISHOU("快手", setOf("kuaishou.com", "kuaishou.cn", "gifshow.com", "chenzhongtech.com"));

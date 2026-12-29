@@ -46,6 +46,7 @@ class HelloTikWebActivity : ComponentActivity() {
     @Volatile private var currentPageUrl: String = ""
     private var pageUrl: String = "https://www.hellotik.app/zh/douyin"
     private var shareUrl: String = ""
+    private var currentPlatform: Platform? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -61,8 +62,8 @@ class HelloTikWebActivity : ComponentActivity() {
             return
         }
 
-        val platform = runCatching { LinkAnalyzer.analyze(shareUrl).platform }.getOrNull()
-        pageUrl = parserPage(platform)
+        currentPlatform = runCatching { LinkAnalyzer.analyze(shareUrl).platform }.getOrNull()
+        pageUrl = parserPage(currentPlatform)
 
         createScreen()
         configureWebView()
@@ -262,7 +263,9 @@ class HelloTikWebActivity : ComponentActivity() {
               // collect only actual media elements and explicit download links exposed
               // by the rendered result page. This covers front-end changes where the
               // response hook cannot recognize the request.
+              let parseRequested = false;
               function scanRenderedResults() {
+                if (!parseRequested) return;
                 try {
                   const result = { videos: [], pics: [], audio: [] };
                   const seen = new Set();
@@ -318,6 +321,7 @@ class HelloTikWebActivity : ComponentActivity() {
               document.addEventListener('click', function(event) {
                 const target = event.target && event.target.closest ? event.target.closest('button,[role="button"],input[type="submit"]') : null;
                 if (target && /parse|解析/i.test((target.innerText || '') + ' ' + (target.value || ''))) {
+                  parseRequested = true;
                   setTimeout(scanRenderedResults, 1200);
                   setTimeout(scanRenderedResults, 3000);
                   setTimeout(scanRenderedResults, 6000);
@@ -370,7 +374,7 @@ class HelloTikWebActivity : ComponentActivity() {
         @JavascriptInterface
         fun onDomResults(body: String) {
             if (body.length > 5_000_000 || !currentPageUrl.contains("hellotik.app", ignoreCase = true)) return
-            val items = HelloTikResultExtractor.extract(body, "https://www.hellotik.app/")
+            val items = HelloTikResultExtractor.extract(body, "https://www.hellotik.app/", currentPlatform)
             if (items.isEmpty()) return
             runOnUiThread {
                 showNativeDownloadOptions(items)
@@ -406,7 +410,7 @@ class HelloTikWebActivity : ComponentActivity() {
         resultsScroll.visibility = ViewGroup.VISIBLE
 
         val heading = TextView(this).apply {
-            text = "LinkSaver 下载选项（来自 HelloTik 解析响应）"
+            text = "LinkSaver 下载选项 · " + (currentPlatform?.label ?: "媒体")
             textSize = 13f
             setTextColor(Color.rgb(28, 44, 39))
             setTypeface(typeface, android.graphics.Typeface.BOLD)

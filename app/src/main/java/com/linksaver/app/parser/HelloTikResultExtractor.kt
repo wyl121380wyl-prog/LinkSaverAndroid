@@ -3,6 +3,7 @@ package com.linksaver.app.parser
 import com.linksaver.app.domain.CandidateRanking
 import com.linksaver.app.domain.MediaCandidate
 import com.linksaver.app.domain.MediaKind
+import com.linksaver.app.domain.Platform
 import com.linksaver.app.domain.WatermarkStatus
 import org.json.JSONArray
 import org.json.JSONObject
@@ -24,10 +25,10 @@ object HelloTikResultExtractor {
         val hasAudio: Boolean? = null
     )
 
-    fun extract(payload: String, referer: String = "https://www.hellotik.app/"): List<MediaCandidate> {
+    fun extract(payload: String, referer: String = "https://www.hellotik.app/", platform: Platform? = null): List<MediaCandidate> {
         val root = runCatching { JSONTokener(payload).nextValue() }.getOrNull() ?: return emptyList()
         val output = linkedMapOf<String, MediaCandidate>()
-        walk(root, "root", Meta(), referer, output, 0)
+        walk(root, "root", Meta(), referer, platform, output, 0)
         return CandidateRanking.rank(output.values.toList())
     }
 
@@ -36,6 +37,7 @@ object HelloTikResultExtractor {
         path: String,
         inherited: Meta,
         referer: String,
+        platform: Platform?,
         output: MutableMap<String, MediaCandidate>,
         depth: Int
     ) {
@@ -46,12 +48,12 @@ object HelloTikResultExtractor {
                 val keys = node.keys()
                 while (keys.hasNext()) {
                     val key = keys.next()
-                    walk(node.opt(key), "$path.$key", local, referer, output, depth + 1)
+                    walk(node.opt(key), "$path.$key", local, referer, platform, output, depth + 1)
                 }
             }
             is JSONArray -> {
                 for (i in 0 until node.length()) {
-                    walk(node.opt(i), "$path[$i]", inherited, referer, output, depth + 1)
+                    walk(node.opt(i), "$path[$i]", inherited, referer, platform, output, depth + 1)
                 }
             }
             is String -> {
@@ -59,12 +61,12 @@ object HelloTikResultExtractor {
                 if (raw.startsWith("{") || raw.startsWith("[")) {
                     val nested = runCatching { JSONTokener(raw).nextValue() }.getOrNull()
                     if (nested is JSONObject || nested is JSONArray) {
-                        walk(nested, path, inherited, referer, output, depth + 1)
+                        walk(nested, path, inherited, referer, platform, output, depth + 1)
                         return
                     }
                 }
                 if (!raw.startsWith("https://", ignoreCase = true)) return
-                val kind = inferKind(path, raw) ?: return
+                val kind = inferKind(path, raw, platform) ?: return
                 if (kind == MediaKind.VIDEO && isSegmentedStream(raw)) return
                 val candidate = MediaCandidate(
                     url = raw,
@@ -84,21 +86,29 @@ object HelloTikResultExtractor {
         }
     }
 
-    private fun inferKind(path: String, rawUrl: String): MediaKind? {
+    private fun inferKind(path: String, rawUrl: String, platform: Platform?): MediaKind? {
         val p = path.lowercase(Locale.ROOT)
         val uri = runCatching { URI(rawUrl) }.getOrNull()
         val ext = uri?.path?.substringAfterLast('.', "")?.lowercase(Locale.ROOT).orEmpty()
+        val imageMarkers = when (platform) {
+            Platform.XIAOHONGSHU -> listOf("image", "images", "imageinfo", "image_list", "imagelist", "imageurl", "image_url", "pic", "pics", "url_default", "urldefault", "url_ori", "urlori", "origin_url", "originurl", "livephoto", "live_photo")
+            Platform.KUAISHOU -> listOf("cover", "poster", "thumbnail", "thumb", "image", "img", "photo_cover", "photocover", "coverurl", "cover_url", "headurl", "head_url")
+            else -> listOf("pic", "image", "cover", "poster", "photo", "thumbnail")
+        }
+        val videoMarkers = when (platform) {
+            Platform.XIAOHONGSHU -> listOf("video", "videoinfo", "video_info", "playurl", "play_url", "stream", "master_url", "masterurl", "livevideo")
+            Platform.KUAISHOU -> listOf("video", "videourl", "video_url", "playurl", "play_url", "mainmv", "main_mv", "manifest", "adaptation", "h264", "hevc")
+            else -> listOf("video", "videos", "play_addr", "playurl", "video_fullinfo")
+        }
         return when {
-            listOf("pic", "image", "cover", "poster", "photo").any { p.contains(it) } -> MediaKind.IMAGE
-            listOf("audio", "music", "sound").any { p.contains(it) } -> MediaKind.AUDIO
-            listOf("video", "videos", "play_addr", "playurl", "video_fullinfo").any { p.contains(it) } -> MediaKind.VIDEO
+            imageMarkers.any { p.contains(it) } -> MediaKind.IMAGE
+            videoMarkers.any { p.contains(it) } -> MediaKind.VIDEO
             ext in setOf("jpg", "jpeg", "png", "webp", "gif", "avif", "bmp") -> MediaKind.IMAGE
             ext in setOf("mp3", "m4a", "aac", "ogg", "opus", "wav", "flac") -> MediaKind.AUDIO
             ext in setOf("mp4", "m4v", "mov", "webm") -> MediaKind.VIDEO
             else -> null
         }
     }
-
     private fun isSegmentedStream(raw: String): Boolean {
         val uri = runCatching { URI(raw) }.getOrNull() ?: return true
         val path = uri.path.orEmpty().lowercase(Locale.ROOT)
