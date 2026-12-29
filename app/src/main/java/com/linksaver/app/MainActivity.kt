@@ -70,6 +70,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -487,10 +488,6 @@ private fun LinkSaverApp(sharedText: String) {
             }
         }
         }
-        StatusBarGlass(
-            hazeState = hazeState,
-            modifier = Modifier.align(Alignment.TopCenter)
-        )
         GlassHeader(
             hazeState = hazeState,
             modifier = Modifier.align(Alignment.TopCenter)
@@ -598,85 +595,25 @@ private fun SoftGlassBackdrop() {
 }
 
 @Composable
-private fun StatusBarGlass(
-    hazeState: HazeState,
-    modifier: Modifier = Modifier
-) {
-    // A transparent Haze surface blurs scrolling content under the system status bar.
-    // The following vertical tint fades away instead of forming a hard white strip.
-    val glassStyle = remember {
-        GlassStyle.clear.then {
-            backgroundColor(Color.Transparent)
-            tint(Color(0xFFEAF3FF).copy(alpha = 0.025f))
-            specularIntensity(0.28f)
-            ambientResponse(0.22f)
-            edgeSoftness(10.dp)
-            shape(RoundedCornerShape(0.dp))
-            edgeShadow(Color.Transparent)
-            edgeOutline(Color.Transparent, 0.dp)
-            rimHighlight(0.16f, 1.dp, 0.06f)
-            chromaticAberrationStrength(0.025f)
-        }
-    }
-
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(152.dp)
-    ) {
-        Box(
-            Modifier
-                .matchParentSize()
-                .hazeGlass(
-                    input = HazeInput.Sources(hazeState),
-                    style = glassStyle
-                )
-        )
-        Canvas(Modifier.matchParentSize()) {
-            drawRect(
-                brush = Brush.verticalGradient(
-                    colorStops = arrayOf(
-                        0.0f to Color(0xFFEAF2FF).copy(alpha = 0.34f),
-                        0.20f to Color(0xFFEDF3FF).copy(alpha = 0.24f),
-                        0.52f to Color(0xFFF2F5FF).copy(alpha = 0.10f),
-                        1.0f to Color.Transparent
-                    )
-                )
-            )
-        }
-    }
-}
-
-@Composable
 private fun GlassHeader(
     hazeState: HazeState,
     modifier: Modifier = Modifier
 ) {
     val shape = RoundedCornerShape(28.dp)
     val glassStyle = remember {
-        GlassStyle.clear.then {
-            backgroundColor(Color.Transparent)
-            tint(Color(0xFFEAF3FF).copy(alpha = 0.045f))
-            specularIntensity(0.72f)
-            ambientResponse(0.34f)
-            edgeSoftness(4.dp)
+        GlassStyle.regular.then {
+            backgroundColor(Color(0xFFF7F9FF).copy(alpha = 0.46f))
+            tint(Color(0xFFEAF1FF).copy(alpha = 0.20f))
+            specularIntensity(0.26f)
+            ambientResponse(0.20f)
+            edgeSoftness(12.dp)
             shape(shape)
-            chromaticAberrationStrength(0.075f)
+            chromaticAberrationStrength(0.025f)
             edgeShadow(Color.Transparent)
             edgeOutline(Color.Transparent, 0.dp)
-            rimHighlight(0.52f, 1.dp, 0.18f)
+            rimHighlight(0.10f, 0.7.dp, 0.05f)
         }
     }
-    val shimmerTransition = rememberInfiniteTransition(label = "header-glass-shimmer")
-    val shimmerProgress by shimmerTransition.animateFloat(
-        initialValue = -0.45f,
-        targetValue = 1.45f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 8200, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "header-glass-shimmer-progress"
-    )
 
     BoxWithConstraints(
         modifier = modifier
@@ -693,7 +630,7 @@ private fun GlassHeader(
                 .widthIn(max = 760.dp)
                 .fillMaxWidth()
                 .height(headerHeight)
-                .shadow(18.dp, shape, clip = false)
+                .shadow(12.dp, shape, clip = false)
                 .clip(shape)
         ) {
             Box(
@@ -704,38 +641,6 @@ private fun GlassHeader(
                         style = glassStyle
                     )
             )
-
-            // Keep the backdrop legible. Haze provides the real refraction/blur;
-            // this canvas adds only a low-energy moving highlight, not a solid tint.
-            Canvas(Modifier.matchParentSize()) {
-                drawRect(
-                    brush = Brush.linearGradient(
-                        colors = listOf(
-                            Color.Transparent,
-                            Color.White.copy(alpha = 0.025f),
-                            Color.White.copy(alpha = 0.105f),
-                            Color.White.copy(alpha = 0.025f),
-                            Color.Transparent
-                        ),
-                        start = Offset(size.width * shimmerProgress, 0f),
-                        end = Offset(size.width * (shimmerProgress + 0.22f), size.height)
-                    )
-                )
-                drawLine(
-                    brush = Brush.horizontalGradient(
-                        colors = listOf(
-                            Color.Transparent,
-                            Color.White.copy(alpha = 0.58f),
-                            Color.White.copy(alpha = 0.26f),
-                            Color.White.copy(alpha = 0.50f),
-                            Color.Transparent
-                        )
-                    ),
-                    start = Offset(30.dp.toPx(), 1.dp.toPx()),
-                    end = Offset(size.width - 30.dp.toPx(), 1.dp.toPx()),
-                    strokeWidth = 1.dp.toPx()
-                )
-            }
 
             Row(
                 modifier = Modifier
@@ -845,13 +750,17 @@ private fun GlassBottomBar(
         }
 
         val glassStyle = remember {
-            GlassStyle.regular.then {
-                tint(Color(0xFFF5F8FF).copy(alpha = 0.10f))
-                specularIntensity(0.98f)
-                ambientResponse(0.54f)
-                edgeSoftness(9.dp)
+            GlassStyle.clear.then {
+                backgroundColor(Color(0xFFF8FAFF).copy(alpha = 0.70f))
+                tint(Color(0xFFEAF2FF).copy(alpha = 0.13f))
+                specularIntensity(0.22f)
+                ambientResponse(0.16f)
+                edgeSoftness(14.dp)
                 shape(shape)
-                chromaticAberrationStrength(0.12f)
+                chromaticAberrationStrength(0.025f)
+                edgeShadow(Color.Transparent)
+                edgeOutline(Color.Transparent, 0.dp)
+                rimHighlight(0.08f, 0.6.dp, 0.04f)
                 pressed {
                     lightingIntensity(1f)
                     refractionMultiplier(1.08f)
@@ -869,7 +778,8 @@ private fun GlassBottomBar(
             modifier = Modifier
                 .width(width)
                 .height(82.dp)
-                .shadow(24.dp, shape, clip = false)
+                .shadow(12.dp, shape, clip = false)
+                .clip(shape)
                 .hazeGlass(
                     input = HazeInput.Sources(hazeState),
                     style = glassStyle,
@@ -914,8 +824,8 @@ private fun GlassBottomBar(
                         )
                     )
                     .border(
-                        1.dp,
-                        Color.White.copy(alpha = 0.82f),
+                        0.6.dp,
+                        Color.White.copy(alpha = 0.52f),
                         RoundedCornerShape(24.dp)
                     )
             )
@@ -1106,8 +1016,11 @@ private fun HomeScreen(
     onDownload: (MediaCandidate) -> Unit
 ) {
     val actionHazeState = rememberHazeState()
+    val listState = rememberLazyListState()
+    val resultScrollScope = rememberCoroutineScope()
 
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize().imePadding(),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(
             start = 16.dp,
@@ -1215,6 +1128,45 @@ private fun HomeScreen(
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     Text("当前状态", fontWeight = FontWeight.Bold, color = Ink)
                     Text(status, color = Muted, fontSize = 12.sp)
+                    if (candidates.isNotEmpty() && !isParsing) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color(0xFFEAF2FF))
+                                .clickable {
+                                    resultScrollScope.launch {
+                                        listState.animateScrollToItem(3)
+                                    }
+                                }
+                                .padding(horizontal = 13.dp, vertical = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    "解析已完成 · 找到 ${candidates.size} 项资源",
+                                    color = Color(0xFF2456B4),
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp
+                                )
+                                Text(
+                                    "向下滑动查看，或点击这里直接跳转",
+                                    color = Color(0xFF526B96),
+                                    fontSize = 11.sp
+                                )
+                            }
+                            Text(
+                                "查看结果 ↓",
+                                color = Color(0xFF2456B4),
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 11.sp
+                            )
+                        }
+                    }
                 }
             }
         }
