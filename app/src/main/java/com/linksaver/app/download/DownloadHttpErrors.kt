@@ -14,11 +14,15 @@ internal object DownloadHttpErrors {
             in 500..599 -> "媒体服务器暂时不可用（HTTP $status）。请稍后重试。"
             else -> "媒体服务器返回 HTTP $status。"
         }
-        val safeDetail = serverDetail
-            ?.replace(Regex("<[^>]*>"), " ")
+        val rawDetail = serverDetail?.trim()
+        val isStructuredResponse = rawDetail?.let {
+            it.startsWith("<") || it.startsWith("{") || it.startsWith("[") ||
+                it.contains("<html", ignoreCase = true) || it.contains("</")
+        } ?: false
+        val safeDetail = rawDetail
+            ?.takeUnless { isStructuredResponse }
             ?.replace(Regex("\\s+"), " ")
-            ?.trim()
-            ?.takeIf { it.isNotBlank() && !it.startsWith("{") && !it.startsWith("<") }
+            ?.takeIf { it.isNotBlank() }
             ?.take(120)
         return if (safeDetail == null) base else "$base（源站信息：$safeDetail）"
     }
