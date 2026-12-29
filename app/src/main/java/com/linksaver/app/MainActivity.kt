@@ -345,6 +345,7 @@ private fun LinkSaverApp(sharedText: String) {
                     Modifier.fillMaxSize()
                         .padding(scaffoldPadding)
                         .displayCutoutPadding()
+                        .statusBarsPadding()
                 ) {
                 Box(
                     Modifier.widthIn(max = 760.dp)
@@ -1024,7 +1025,7 @@ private fun HomeScreen(
         modifier = Modifier.fillMaxSize().imePadding(),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(
             start = 16.dp,
-            top = 122.dp,
+            top = 98.dp,
             end = 16.dp,
             bottom = 160.dp
         ),
@@ -1303,7 +1304,7 @@ private fun DownloadListScreen(
 ) {
     val visibleTasks = if (libraryMode) tasks.filter { it.status == "已完成" } else tasks
     Column(
-        Modifier.fillMaxSize().padding(start = 16.dp, top = 122.dp, end = 16.dp, bottom = 16.dp),
+        Modifier.fillMaxSize().padding(start = 16.dp, top = 98.dp, end = 16.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
@@ -1356,7 +1357,7 @@ private fun SettingsScreen(
     Column(
         Modifier.fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(start = 18.dp, top = 122.dp, end = 18.dp, bottom = 132.dp),
+            .padding(start = 18.dp, top = 98.dp, end = 18.dp, bottom = 132.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text("设置与说明", color = Ink, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
