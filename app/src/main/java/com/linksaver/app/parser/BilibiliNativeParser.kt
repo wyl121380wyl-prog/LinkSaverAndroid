@@ -20,7 +20,7 @@ import java.util.Locale
 
 /**
  * Native public-data resolver for Bilibili video and image dynamic links.
- * Video requests use the single-file durl format (fnval=0), so audio and video are
+ * Video requests use the current MP4 durl format (fnval=1), so audio and video are
  * already muxed. It only exposes qualities returned by the public API and never
  * bypasses login, membership, copyright, or other platform restrictions.
  */
@@ -77,8 +77,10 @@ object BilibiliNativeParser {
         if (bvid.isBlank()) throw IOException("B 站视频详情没有返回 BV 号，暂时无法请求播放地址。")
 
         val keys = fetchWbiKeys()
-        val firstPlayInfo = requestPlayInfo(bvid, cid, 16, keys)
-        ensureApiSuccess(firstPlayInfo, "获取 360P 播放地址")
+        // Start with the unauthenticated default quality. Higher public tiers are tried only
+        // when the API advertises them; login-only tiers are allowed to fail independently.
+        val firstPlayInfo = requestPlayInfo(bvid, cid, 32, keys)
+        ensureApiSuccess(firstPlayInfo, "获取 480P 播放地址")
         val firstData = firstPlayInfo.optJSONObject("data")
             ?: throw IOException("B 站播放接口没有返回播放数据。")
 
@@ -88,9 +90,9 @@ object BilibiliNativeParser {
             .sortedDescending()
             .take(MAX_QUALITY_OPTIONS)
             .toMutableList()
-        if (16 !in accepted) accepted.add(16)
-        val qualityData = linkedMapOf(16 to firstData)
-        accepted.filter { it != 16 }.forEach { qn ->
+        if (32 !in accepted) accepted.add(32)
+        val qualityData = linkedMapOf(32 to firstData)
+        accepted.filter { it != 32 }.forEach { qn ->
             val result = runCatching { requestPlayInfo(bvid, cid, qn, keys) }.getOrNull()
                 ?: return@forEach
             if (result.optInt("code", -1) == 0) {
@@ -175,30 +177,47 @@ object BilibiliNativeParser {
     }
 
     private fun requestPlayInfo(bvid: String, cid: Long, qn: Int, keys: WbiKeys): JSONObject {
-        val params = linkedMapOf(
-            "bvid" to bvid,
-            "cid" to cid.toString(),
-            "qn" to qn.toString(),
-            "fnval" to "0",
-            "fnver" to "0",
-            "fourk" to "0",
-            "platform" to "html5",
-            "high_quality" to "1"
-        )
+        val params = buildPlayInfoParams(bvid, cid, qn)
         val query = signWbiParams(params, keys.image, keys.sub)
         return getJson(API_ROOT + "/x/player/wbi/playurl?" + query)
     }
 
     private fun fetchWbiKeys(): WbiKeys {
         val nav = getJson(API_ROOT + "/x/web-interface/nav")
-        ensureApiSuccess(nav, "获取 B 站播放签名参数")
-        val wbi = nav.optJSONObject("data")?.optJSONObject("wbi_img")
-            ?: throw IOException("B 站没有返回 WBI 签名图片参数。")
+        val keys = extractWbiKeys(nav.toString())
+        if (keys == null) {
+            // /nav currently returns code=-101 for anonymous visitors in some regions,
+            // but still includes data.wbi_img. Use those public signing keys when present.
+            ensureApiSuccess(nav, "获取 B 站播放签名参数")
+            throw IOException("B 站没有返回完整的 WBI 签名图片参数。")
+        }
+        return WbiKeys(keys.first, keys.second)
+    }
+
+    internal fun extractWbiKeys(body: String): Pair<String, String>? {
+        val nav = runCatching { JSONObject(body) }.getOrNull() ?: return null
+        val code = nav.optInt("code", -1)
+        if (code != 0 && code != -101) return null
+        val wbi = nav.optJSONObject("data")?.optJSONObject("wbi_img") ?: return null
         val image = keyFromImageUrl(wbi.optString("img_url"))
         val sub = keyFromImageUrl(wbi.optString("sub_url"))
-        if (image.isBlank() || sub.isBlank()) throw IOException("B 站 WBI 签名参数不完整。")
-        return WbiKeys(image, sub)
+        if (image.isBlank() || sub.isBlank()) return null
+        return image to sub
     }
+
+    internal fun buildPlayInfoParams(
+        bvid: String,
+        cid: Long,
+        qn: Int
+    ): Map<String, String> = linkedMapOf(
+        "bvid" to bvid,
+        "cid" to cid.toString(),
+        "qn" to qn.toString(),
+        "fnval" to "1",
+        "fnver" to "0",
+        "fourk" to "0",
+        "platform" to "html5"
+    )
 
     internal fun signWbiParams(
         params: Map<String, String>,
@@ -344,7 +363,8 @@ object BilibiliNativeParser {
                 ?: "接口错误 " + code
             val hint = when (code) {
                 -352, 352 -> "（触发平台风控）"
-                -101, -400 -> "（可能需要登录或请求参数不被接受）"
+                -101 -> "（该播放地址需要 B 站账号登录；普通公开画质可尝试 480P）"
+                -400 -> "（请求参数不合法；请检查播放参数与 WBI 签名）"
                 -404 -> "（视频或动态可能已删除、不可见或不允许公开播放）"
                 else -> ""
             }

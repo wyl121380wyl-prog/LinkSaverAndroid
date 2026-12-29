@@ -45,6 +45,51 @@ class BilibiliNativeParserTest {
     }
 
     @Test
+    fun acceptsWbiKeysFromAnonymousNavResponseWhenCodeIsMinus101() {
+        val response = """
+            {
+              "code": -101,
+              "message": "账号未登录",
+              "data": {
+                "isLogin": false,
+                "wbi_img": {
+                  "img_url": "https://i0.hdslb.com/bfs/wbi/7cd084941338484aae1ad9425b84077c.png",
+                  "sub_url": "https://i0.hdslb.com/bfs/wbi/4932caff0ff746eab6f01bf08b70ac45.png"
+                }
+              }
+            }
+        """.trimIndent()
+
+        assertEquals(
+            "7cd084941338484aae1ad9425b84077c" to "4932caff0ff746eab6f01bf08b70ac45",
+            BilibiliNativeParser.extractWbiKeys(response)
+        )
+    }
+
+    @Test
+    fun rejectsWbiKeysWhenNavIsRateLimitedOrKeysAreMissing() {
+        val rateLimited = """
+            {"code": -352, "message": "风控校验失败", "data": {}}
+        """.trimIndent()
+        val missingKeys = """
+            {"code": -101, "message": "账号未登录", "data": {"isLogin": false}}
+        """.trimIndent()
+
+        assertEquals(null, BilibiliNativeParser.extractWbiKeys(rateLimited))
+        assertEquals(null, BilibiliNativeParser.extractWbiKeys(missingKeys))
+    }
+
+    @Test
+    fun requestsCurrentSingleFileMp4FormatForPlayback() {
+        val params = BilibiliNativeParser.buildPlayInfoParams("BV1xx411c7mD", 123L, 32)
+
+        assertEquals("1", params["fnval"])
+        assertEquals("32", params["qn"])
+        assertEquals("html5", params["platform"])
+        assertFalse(params.containsKey("high_quality"))
+    }
+
+    @Test
     fun buildsDeterministicWbiSignatureQuery() {
         val signed = BilibiliNativeParser.signWbiParams(
             mapOf("bvid" to "BV1xx411c7mD", "cid" to "100"),

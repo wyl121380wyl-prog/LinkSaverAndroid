@@ -604,16 +604,26 @@ private fun GlassHeader(
     modifier: Modifier = Modifier
 ) {
     val shape = RoundedCornerShape(28.dp)
-    val style = remember {
+    val glassStyle = remember {
         GlassStyle.regular.then {
-            tint(Color.White.copy(alpha = 0.10f))
-            specularIntensity(0.96f)
-            ambientResponse(0.48f)
-            edgeSoftness(10.dp)
+            tint(Color.White.copy(alpha = 0.055f))
+            specularIntensity(1.0f)
+            ambientResponse(0.62f)
+            edgeSoftness(5.dp)
             shape(shape)
-            chromaticAberrationStrength(0.10f)
+            chromaticAberrationStrength(0.16f)
         }
     }
+    val shimmerTransition = rememberInfiniteTransition(label = "header-glass-shimmer")
+    val shimmerProgress by shimmerTransition.animateFloat(
+        initialValue = -0.55f,
+        targetValue = 1.55f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 7200, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "header-glass-shimmer-progress"
+    )
 
     BoxWithConstraints(
         modifier = modifier
@@ -624,56 +634,164 @@ private fun GlassHeader(
         contentAlignment = Alignment.Center
     ) {
         val compact = maxWidth < 360.dp
-        Row(
+        val headerHeight = if (compact) 68.dp else 76.dp
+        Box(
             modifier = Modifier
                 .widthIn(max = 760.dp)
                 .fillMaxWidth()
-                .height(if (compact) 66.dp else 72.dp)
-                .shadow(20.dp, shape, clip = false)
-                .hazeGlass(
-                    input = HazeInput.Sources(hazeState),
-                    style = style
-                )
-                .padding(horizontal = if (compact) 12.dp else 16.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .height(headerHeight)
+                .shadow(26.dp, shape, clip = false)
+                .clip(shape)
         ) {
+            // Haze samples the live backdrop; the extra layers below provide a thicker,
+            // more tactile edge and a restrained moving specular highlight.
             Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(15.dp))
-                    .background(
-                        Brush.linearGradient(
-                            listOf(
-                                Color(0xFF22BFEF).copy(alpha = 0.92f),
-                                Color(0xFF3978F6).copy(alpha = 0.94f),
-                                Color(0xFF806BEF).copy(alpha = 0.90f)
-                            )
+                Modifier
+                    .matchParentSize()
+                    .hazeGlass(
+                        input = HazeInput.Sources(hazeState),
+                        style = glassStyle
+                    )
+            )
+            Canvas(Modifier.matchParentSize()) {
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.30f),
+                            Color(0xFFE7F1FF).copy(alpha = 0.13f),
+                            Color(0xFFC8D9FF).copy(alpha = 0.09f),
+                            Color.White.copy(alpha = 0.18f)
                         )
                     )
-                    .border(1.dp, Color.White.copy(alpha = 0.88f), RoundedCornerShape(15.dp)),
-                contentAlignment = Alignment.Center
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.36f),
+                            Color(0xFFBFE3FF).copy(alpha = 0.10f),
+                            Color.Transparent
+                        ),
+                        center = Offset(size.width * 0.12f, size.height * 0.05f),
+                        radius = size.width * 0.62f
+                    ),
+                    radius = size.width * 0.62f,
+                    center = Offset(size.width * 0.12f, size.height * 0.05f)
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            Color(0xFFB8C5FF).copy(alpha = 0.22f),
+                            Color.Transparent
+                        ),
+                        center = Offset(size.width * 0.93f, size.height * 0.92f),
+                        radius = size.width * 0.44f
+                    ),
+                    radius = size.width * 0.44f,
+                    center = Offset(size.width * 0.93f, size.height * 0.92f)
+                )
+                drawRect(
+                    brush = Brush.linearGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            Color.White.copy(alpha = 0.04f),
+                            Color.White.copy(alpha = 0.23f),
+                            Color.White.copy(alpha = 0.07f),
+                            Color.Transparent
+                        ),
+                        start = Offset(size.width * shimmerProgress, 0f),
+                        end = Offset(size.width * (shimmerProgress + 0.32f), size.height)
+                    )
+                )
+                drawLine(
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.10f),
+                            Color.White.copy(alpha = 0.92f),
+                            Color.White.copy(alpha = 0.40f),
+                            Color.White.copy(alpha = 0.82f),
+                            Color.White.copy(alpha = 0.10f)
+                        )
+                    ),
+                    start = Offset(28.dp.toPx(), 1.2.dp.toPx()),
+                    end = Offset(size.width - 28.dp.toPx(), 1.2.dp.toPx()),
+                    strokeWidth = 1.3.dp.toPx()
+                )
+                drawLine(
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            Color(0xFF8AB7FF).copy(alpha = 0.28f),
+                            Color.White.copy(alpha = 0.46f),
+                            Color(0xFFA69BFF).copy(alpha = 0.28f),
+                            Color.Transparent
+                        )
+                    ),
+                    start = Offset(26.dp.toPx(), size.height - 1.2.dp.toPx()),
+                    end = Offset(size.width - 26.dp.toPx(), size.height - 1.2.dp.toPx()),
+                    strokeWidth = 1.4.dp.toPx()
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = if (compact) 13.dp else 17.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("LN", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
-            }
-            Spacer(Modifier.width(11.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                Text(
-                    "LinkSaver",
-                    color = Color(0xFF202C4B),
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = if (compact) 18.sp else 20.sp
-                )
-                Text("一键解析 · 轻松下载", color = Color(0xFF68799C), fontSize = 11.sp, fontWeight = FontWeight.Medium)
-            }
-            Spacer(Modifier.weight(1f))
-            if (!compact) {
-                Text(
-                    "LINK MEDIA",
-                    color = Color(0xFF7085B6),
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.1.sp
-                )
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .shadow(8.dp, RoundedCornerShape(16.dp), clip = false)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(
+                            Brush.linearGradient(
+                                listOf(
+                                    Color(0xFF27C7F4),
+                                    Color(0xFF3978F6),
+                                    Color(0xFF806BEF)
+                                )
+                            )
+                        )
+                        .border(
+                            1.dp,
+                            Brush.verticalGradient(
+                                listOf(Color.White.copy(alpha = 0.98f), Color.White.copy(alpha = 0.38f))
+                            ),
+                            RoundedCornerShape(16.dp)
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        "LN",
+                        color = Color.White,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 16.sp
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    Text(
+                        "LinkSaver",
+                        color = Color(0xFF1B2948),
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = if (compact) 18.sp else 20.sp
+                    )
+                    Text(
+                        "一键解析 · 轻松下载",
+                        color = Color(0xFF5B6F91),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+                if (!compact) {
+                    Text(
+                        "LINK MEDIA",
+                        color = Color(0xFF5E76A7),
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.1.sp
+                    )
+                }
             }
         }
     }
