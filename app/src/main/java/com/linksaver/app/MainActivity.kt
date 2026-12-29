@@ -603,16 +603,16 @@ private fun GlassHeader(
     val shape = RoundedCornerShape(28.dp)
     val glassStyle = remember {
         GlassStyle.regular.then {
-            backgroundColor(Color(0xFFF7F9FF).copy(alpha = 0.46f))
-            tint(Color(0xFFEAF1FF).copy(alpha = 0.20f))
-            specularIntensity(0.26f)
-            ambientResponse(0.20f)
-            edgeSoftness(12.dp)
+            backgroundColor(Color(0xFFF7F9FF).copy(alpha = 0.80f))
+            tint(Color(0xFFEAF1FF).copy(alpha = 0.12f))
+            specularIntensity(0.18f)
+            ambientResponse(0.14f)
+            edgeSoftness(16.dp)
             shape(shape)
             chromaticAberrationStrength(0.025f)
             edgeShadow(Color.Transparent)
             edgeOutline(Color.Transparent, 0.dp)
-            rimHighlight(0.10f, 0.7.dp, 0.05f)
+            rimHighlight(0.07f, 0.6.dp, 0.035f)
         }
     }
 
@@ -621,7 +621,7 @@ private fun GlassHeader(
             .fillMaxWidth()
             .statusBarsPadding()
             .displayCutoutPadding()
-            .padding(horizontal = 14.dp, vertical = 7.dp),
+            .padding(start = 14.dp, end = 14.dp, top = 1.dp, bottom = 7.dp),
         contentAlignment = Alignment.Center
     ) {
         val compact = maxWidth < 360.dp
@@ -752,11 +752,11 @@ private fun GlassBottomBar(
 
         val glassStyle = remember {
             GlassStyle.clear.then {
-                backgroundColor(Color(0xFFF8FAFF).copy(alpha = 0.70f))
-                tint(Color(0xFFEAF2FF).copy(alpha = 0.13f))
-                specularIntensity(0.22f)
-                ambientResponse(0.16f)
-                edgeSoftness(14.dp)
+                backgroundColor(Color(0xFFF8FAFF).copy(alpha = 0.93f))
+                tint(Color(0xFFEAF2FF).copy(alpha = 0.08f))
+                specularIntensity(0.18f)
+                ambientResponse(0.12f)
+                edgeSoftness(16.dp)
                 shape(shape)
                 chromaticAberrationStrength(0.025f)
                 edgeShadow(Color.Transparent)
@@ -875,14 +875,14 @@ private fun GlassBottomBar(
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text(
                                     symbols[index],
-                                    color = if (active) Color(0xFF356DCE) else Color(0xFF71809E),
-                                    fontSize = if (active) 23.sp else 21.sp,
+                                    color = if (active) Color(0xFF2D62C7) else Color(0xFF53627D),
+                                    fontSize = if (active) 23.sp else 22.sp,
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
                                     label,
-                                    color = if (active) Color(0xFF315FB7) else Color(0xFF697895),
-                                    fontSize = if (active) 11.sp else 10.sp,
+                                    color = if (active) Color(0xFF2857B3) else Color(0xFF4E5D77),
+                                    fontSize = if (active) 12.sp else 11.sp,
                                     fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
                                 )
                             }
