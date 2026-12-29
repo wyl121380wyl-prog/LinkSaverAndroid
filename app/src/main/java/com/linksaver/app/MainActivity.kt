@@ -491,7 +491,16 @@ private fun LinkSaverApp(sharedText: String) {
                         }
                     },
                     onDownload = { candidate ->
-                        runCatching { downloads.enqueue(candidate, candidate.referer) }
+                        val requestUserAgent = if (
+                            candidate.sourceField.startsWith("douyin.", ignoreCase = true)
+                        ) DouyinNativeParser.DOWNLOAD_USER_AGENT else null
+                        runCatching {
+                            downloads.enqueue(
+                                candidate = candidate,
+                                pageReferer = candidate.referer,
+                                userAgentOverride = requestUserAgent
+                            )
+                        }
                             .onSuccess {
                                 val folder = when (candidate.kind) {
                                     MediaKind.IMAGE -> "Pictures"
@@ -869,11 +878,6 @@ private fun GlassBottomBar(
             ) {
                 labels.forEachIndexed { index, label ->
                     val isSelected = selected == index
-                    val selectedScale by animateFloatAsState(
-                        targetValue = if (isSelected) 1.08f else 0.94f,
-                        animationSpec = spring(dampingRatio = 0.62f, stiffness = 430f),
-                        label = "tab-icon-scale-$index"
-                    )
                     Column(
                         modifier = Modifier
                             .weight(1f)
@@ -884,10 +888,6 @@ private fun GlassBottomBar(
                                 indication = null
                             ) {
                                 if (selected != index) onSelected(index)
-                            }
-                            .graphicsLayer {
-                                scaleX = selectedScale
-                                scaleY = selectedScale
                             },
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center
@@ -905,13 +905,18 @@ private fun GlassBottomBar(
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 IconSprite(
                                     index = 17 + index,
-                                    modifier = Modifier.size(if (active) 29.dp else 27.dp),
+                                    modifier = Modifier.size(if (active) 21.dp else 20.dp),
                                     tint = if (active) Color(0xFF2D62C7) else Color(0xFF53627D)
                                 )
                                 Text(
                                     label,
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 1.dp),
                                     color = if (active) Color(0xFF2857B3) else Color(0xFF4E5D77),
-                                    fontSize = if (active) 12.sp else 11.sp,
+                                    fontSize = if (active) 10.5.sp else 10.sp,
+                                    lineHeight = 12.sp,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                                     fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
                                 )
                             }

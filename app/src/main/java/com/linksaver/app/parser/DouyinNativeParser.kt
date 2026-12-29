@@ -520,8 +520,9 @@ object DouyinNativeParser {
             "?aweme_id=$encodedId&aid=$aid&device_platform=android&version_code=190500&version_name=19.5.0"
     }
 
-    private const val DESKTOP_USER_AGENT =
+    const val DOWNLOAD_USER_AGENT =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+    private const val DESKTOP_USER_AGENT = DOWNLOAD_USER_AGENT
     private const val MOBILE_USER_AGENT =
         "Mozilla/5.0 (Linux; Android 13; 2210132C Build/TKQ1.220829.002) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.0.0 Mobile Safari/537.36"
     private const val MAX_REDIRECTS = 8

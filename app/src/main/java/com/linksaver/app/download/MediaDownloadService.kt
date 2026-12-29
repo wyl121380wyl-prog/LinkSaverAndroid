@@ -161,10 +161,7 @@ class MediaDownloadService : Service() {
                     it.readText().take(180)
                 }.orEmpty()
                 nextConnection.disconnect()
-                throw IOException(
-                    "媒体服务器返回 HTTP " + response +
-                        if (detail.isBlank()) "" else "：" + detail
-                )
+                throw IOException(DownloadHttpErrors.message(response, detail))
             }
             activeConnection = nextConnection
             break
