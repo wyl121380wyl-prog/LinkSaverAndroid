@@ -1,5 +1,6 @@
 package com.linksaver.app
 
+import android.app.Activity
 import android.app.DownloadManager
 import android.content.ClipboardManager
 import android.net.Uri
@@ -11,6 +12,8 @@ import android.os.Build
 import android.content.pm.PackageManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
 import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.HazeState
@@ -125,6 +128,9 @@ import com.linksaver.app.download.retainExistingCandidateTaskIds
 import com.linksaver.app.parser.BilibiliNativeParser
 import com.linksaver.app.parser.DouyinNativeParser
 import com.linksaver.app.parser.HelloTikWebActivity
+import com.linksaver.app.parser.PlatformWebResolverActivity
+import org.json.JSONArray
+import org.json.JSONObject
 import com.linksaver.app.update.AppReleaseInfo
 import com.linksaver.app.update.AppUpdateManager
 import kotlinx.coroutines.Dispatchers
@@ -250,6 +256,50 @@ private fun LinkSaverApp(sharedText: String) {
     var candidateDownloadTasks by remember { mutableStateOf<Map<String, DownloadRepository.Task>>(emptyMap()) }
     var isParsing by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+
+    val platformResolverLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        isParsing = false
+        val data = result.data
+        val rawCandidates = data?.getStringExtra(PlatformWebResolverActivity.EXTRA_CANDIDATES_JSON).orEmpty()
+        val parsedCandidates = runCatching {
+            val array = JSONArray(rawCandidates)
+            (0 until array.length()).mapNotNull { index ->
+                MediaCandidate.fromJson(array.optJSONObject(index) ?: JSONObject())
+            }
+        }.getOrDefault(emptyList())
+        val diagnostics = runCatching {
+            JSONObject(data?.getStringExtra(PlatformWebResolverActivity.EXTRA_DIAGNOSTICS).orEmpty())
+        }.getOrNull()
+        val workIdLine = diagnostics?.optString("expectedAwemeId")
+            ?.takeIf { it.isNotBlank() && it != "null" }
+            ?.let { "作品 ID：$it" }
+            .orEmpty()
+
+        if (result.resultCode == Activity.RESULT_OK && parsedCandidates.isNotEmpty()) {
+            resultTitle = data?.getStringExtra(PlatformWebResolverActivity.EXTRA_TITLE).orEmpty()
+            resultAuthor = data?.getStringExtra(PlatformWebResolverActivity.EXTRA_AUTHOR).orEmpty()
+            resultCoverUrl = data?.getStringExtra(PlatformWebResolverActivity.EXTRA_COVER_URL).orEmpty()
+            resultDurationMs = data?.getLongExtra(PlatformWebResolverActivity.EXTRA_DURATION_MS, -1L) ?: -1L
+            candidates = parsedCandidates
+            val message = data?.getStringExtra(PlatformWebResolverActivity.EXTRA_MESSAGE).orEmpty()
+            val errors = data?.getStringExtra(PlatformWebResolverActivity.EXTRA_ERRORS).orEmpty()
+            status = listOf(message, workIdLine, errors).filter { it.isNotBlank() }.joinToString("\n")
+        } else {
+            candidates = emptyList()
+            resultTitle = ""
+            resultAuthor = ""
+            resultCoverUrl = ""
+            resultDurationMs = -1L
+            val message = data?.getStringExtra(PlatformWebResolverActivity.EXTRA_MESSAGE)
+                ?: data?.getStringExtra(PlatformWebResolverActivity.EXTRA_ERROR)
+                ?: "抖音页面没有返回可用的公开媒体资源。"
+            val errors = data?.getStringExtra(PlatformWebResolverActivity.EXTRA_ERRORS).orEmpty()
+            status = listOf(message, workIdLine, errors).filter { it.isNotBlank() }.joinToString("\n")
+        }
+    }
+
 
     LaunchedEffect(sharedText) {
         if (sharedText.isNotBlank()) {
@@ -492,26 +542,22 @@ private fun LinkSaverApp(sharedText: String) {
                                             isParsing = false
                                         }
                                     }
-                                } else if (analysis.platform?.name == "DOUYIN") {
+                                } else if (analysis.platform == Platform.DOUYIN) {
                                     isParsing = true
-                                    status = "正在通过抖音公开详情接口解析作品，不打开抖音访客页面…"
-                                    scope.launch {
-                                        try {
-                                            val result = DouyinNativeParser.parse(input)
-                                            resultTitle = result.title
-                                            resultAuthor = result.author
-                                            resultCoverUrl = result.coverUrl
-                                            resultDurationMs = result.durationMs
-                                            candidates = result.candidates
-                                            status = result.message +
-                                                "\n作品 ID：" + result.awemeId +
-                                                "\n详情来源：" + result.detailEndpoint
-                                        } catch (error: Exception) {
-                                            candidates = emptyList()
-                                            status = error.message ?: "抖音公开接口解析失败；没有打开抖音访客页面。"
-                                        } finally {
-                                            isParsing = false
-                                        }
+                                    candidates = emptyList()
+                                    resultTitle = ""
+                                    resultAuthor = ""
+                                    resultCoverUrl = ""
+                                    resultDurationMs = -1L
+                                    status = "正在加载抖音作品页，并读取页面自身返回的公开媒体数据…"
+                                    runCatching {
+                                        platformResolverLauncher.launch(
+                                            Intent(context, PlatformWebResolverActivity::class.java)
+                                                .putExtra(PlatformWebResolverActivity.EXTRA_SHARE_TEXT, input)
+                                        )
+                                    }.onFailure { error ->
+                                        isParsing = false
+                                        status = "无法启动抖音页面解析：${error.message ?: "启动失败"}"
                                     }
                                 } else {
                                     status = "正在打开第三方平台解析页面…"

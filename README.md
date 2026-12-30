@@ -10,7 +10,7 @@
     <img src="https://github.com/wyl121380wyl-prog/LinkSaverAndroid/actions/workflows/build-apk.yml/badge.svg" alt="Build APK">
   </a>
   <img src="https://img.shields.io/badge/platform-Android%208.0%2B-3DDC84?logo=android&logoColor=white" alt="Android 8.0+">
-  <img src="https://img.shields.io/badge/version-1.5.13-3978F6" alt="Version 1.5.13">
+  <img src="https://img.shields.io/badge/version-1.5.14-3978F6" alt="Version 1.5.14">
 </p>
 
 <p align="center">
@@ -40,13 +40,13 @@
 
 | 平台 | 当前处理方式 | 说明 |
 | --- | --- | --- |
-| 抖音 | 抖音原生公开详情解析优先 | 原生公开详情接口可用时直接在首页展示；当接口遭遇风控拒绝、空包或页面 SSR 无作品数据时，自动切换到 APP 内 HelloTik 抖音解析页并预填原分享链接。用户点击页面自己的「解析视频」后，LinkSaver 读取该页面本次解析响应并提供原生下载选项；不伪造票据或绕过网站验证。 |
+| 抖音 | 内置 WebView 页面请求捕获 | 后台加载对应作品页，由页面自身正常发出的请求取得公开作品数据；不显示访客浏览器界面、不伪造签名。仅接受与当前作品 ID 匹配的详情响应；结果在首页展示。 |
 | 哔哩哔哩 | 原生解析 | 使用公开视频与图文数据接口；仅提供接口实际返回且符合当前实现支持范围的资源。 |
 | 小红书 | 第三方解析页面 | 优先捕获平台页面的公开 JSON / 页面状态并按平台字段提取媒体；未取得资源时再使用 HelloTik 页面兜底。 |
 | 快手 | 第三方网页解析流程 | 在应用内打开 HelloTik 对应页面，实际可用性取决于第三方服务。 |
 | 微博 | 第三方网页解析流程 | 当前通过第三方通用解析页面处理，未实现独立的微博原生解析器。 |
 
-**抖音解析说明：抖音恢复 v1.5.3–v1.5.5 使用的原生公开详情解析入口；遇到 HTTP 403 / 429 风控响应时停止继续请求其他详情接口，避免一次解析产生连续请求。不会伪造平台私有签名或绕过验证。
+**抖音解析说明：** 由于抖音作品详情接口开始要求页面运行环境提供的请求校验，LinkSaver 改为在内置 WebView 中加载作品页，并捕获页面本身正常发出的详情请求。解析窗口透明且不接收触摸，不会覆盖首页操作；结果只接受与当前作品 ID 匹配的数据。页面无法取得公开资源时会明确显示失败原因，不自动跳转访客页面。
 
 ## 使用方法
 
@@ -78,7 +78,7 @@ LinkSaver 会检查 GitHub 最新正式版。发现新版本后，可在应用�
 | 应用界面 | Kotlin、Jetpack Compose、Material 3 |
 | 玻璃效果 | Haze / Haze Glass |
 | 网络与页面 | Kotlin 协程、HTTP(S)、Android WebView |
-| 原生解析 | 抖音公开详情数据解析、哔哩哔哩公开数据解析 |
+| 原生解析 | 抖音页面公开数据捕获、哔哩哔哩公开数据解析 |
 | 下载 | Android 前台服务、任务队列、MediaStore |
 | 更新 | GitHub Releases API、Android DownloadManager、系统 APK 安装器 |
 | 构建 | Android Gradle Plugin、Gradle、GitHub Actions |
@@ -164,7 +164,7 @@ LinkSaverAndroid/
 
 ## 版本信息
 
-- 当前源码版本：**1.5.13**
+- 当前源码版本：**1.5.14**
 - Android 应用 ID：`com.linksaver.app`
 - 最低 Android 版本：**Android 8.0（API 26）**
 - 最新正式版与更新记录： [GitHub Releases](https://github.com/wyl121380wyl-prog/LinkSaverAndroid/releases)

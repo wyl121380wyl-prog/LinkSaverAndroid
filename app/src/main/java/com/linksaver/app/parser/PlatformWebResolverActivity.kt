@@ -10,6 +10,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.widget.FrameLayout
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
@@ -58,7 +59,7 @@ class PlatformWebResolverActivity : ComponentActivity() {
     private var settled = false
     private var scanCount = 0
     private var stableScans = 0
-    private var previousCandidateCount = 0
+    private var previousCandidateFingerprint = ""
     private var jsonResponses = 0
     private var detailResponses = 0
     private var domVideoCount = 0
@@ -79,14 +80,22 @@ class PlatformWebResolverActivity : ComponentActivity() {
             // Return automatically once the public media candidate list has remained
             // unchanged for two consecutive scans. This avoids making the user tap
             // the page's manual stop button just to see the results.
-            val currentCount = candidates.size
-            if (currentCount > 0 && currentCount == previousCandidateCount) stableScans++
-            else stableScans = 0
-            previousCandidateCount = currentCount
+            // Use the complete candidate key set, not only the count: a new image
+            // can replace an old one without changing the number of candidates.
+            val currentFingerprint = candidates.keys.sorted().joinToString("|")
+            if (currentFingerprint.isNotEmpty() && currentFingerprint == previousCandidateFingerprint) {
+                stableScans++
+            } else {
+                stableScans = 0
+            }
+            previousCandidateFingerprint = currentFingerprint
 
             when {
-                stableScans >= 2 -> finishWithResults("已自动完成公开页面检查")
-                scanCount < 11 -> handler.postDelayed(this, 1300)
+                // Give image-note pages time to finish lazy-loading all images before
+                // deciding that the candidate list has settled.
+                scanCount >= 8 && stableScans >= 3 ->
+                    finishWithResults("已等待页面资源稳定并完成公开数据检查")
+                scanCount < 18 -> handler.postDelayed(this, 1300)
                 else -> finishWithResults("已完成公开页面检查")
             }
         }
@@ -94,6 +103,8 @@ class PlatformWebResolverActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // This transparent resolver must never intercept touches intended for LinkSaver.
+        window.addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
         val shareText = intent.getStringExtra(EXTRA_SHARE_TEXT).orEmpty()
         val analysis = com.linksaver.app.domain.LinkAnalyzer.analyze(shareText)
         val startUrl = analysis.url
@@ -316,14 +327,16 @@ class PlatformWebResolverActivity : ComponentActivity() {
                     if (responseUrl.contains(Regex("aweme|detail|playurl|video|feed|note", RegexOption.IGNORE_CASE))) detailResponses++
                     val body = msg.optString("body")
                     if (currentPlatform == Platform.DOUYIN) {
-                        val matchesRequestedWork = expectedAwemeId?.let { expectedId ->
+                        val expectedId = expectedAwemeId
+                            ?: DouyinNativeParser.extractAwemeIdFromUrl(responseUrl)?.also { expectedAwemeId = it }
+                        // Never accept a feed/recommendation response as the requested work.
+                        val matchesRequestedWork = expectedId != null &&
                             DouyinNativeParser.isValidDetailPayload(body, expectedId)
-                        } ?: true
                         if (matchesRequestedWork) {
                             DouyinMediaExtractor.metadataFromPayload(body)?.let(::updateWorkMetadata)
                             DouyinMediaExtractor.fromPayload(body, finalPageUrl).forEach(::addCandidate)
                         } else if (responseUrl.contains(Regex("aweme|detail|note|slides|video", RegexOption.IGNORE_CASE))) {
-                            errors += "已忽略与当前作品 ID 不匹配的抖音响应"
+                            errors += "已忽略与当前作品 ID 不匹配或无法确认作品 ID 的抖音响应"
                         }
                     } else {
                         CandidateExtractor.fromPayload(body, finalPageUrl, currentPlatform).forEach(::addCandidate)
@@ -347,12 +360,18 @@ class PlatformWebResolverActivity : ComponentActivity() {
                         put("resources", msg.optJSONArray("resources") ?: JSONArray())
                     }
                     val page = msg.optString("url")
+                    if (page.isNotBlank()) {
+                        finalPageUrl = page
+                        if (currentPlatform == Platform.DOUYIN) {
+                            DouyinNativeParser.extractAwemeIdFromUrl(page)?.let { expectedAwemeId = it }
+                        }
+                    }
                     val pageReferer = page.takeIf { it.isNotBlank() } ?: finalPageUrl
                     if (currentPlatform == Platform.DOUYIN) {
+                        val expectedId = expectedAwemeId
                         val snapshotJson = payload.toString()
-                        val matchesRequestedWork = expectedAwemeId?.let { expectedId ->
+                        val matchesRequestedWork = expectedId != null &&
                             DouyinNativeParser.isValidDetailPayload(snapshotJson, expectedId)
-                        } ?: true
                         if (matchesRequestedWork) {
                             DouyinMediaExtractor.metadataFromPayload(snapshotJson)?.let(::updateWorkMetadata)
                             DouyinMediaExtractor.fromPayload(snapshotJson, pageReferer).forEach(::addCandidate)
@@ -360,7 +379,6 @@ class PlatformWebResolverActivity : ComponentActivity() {
                     } else {
                         CandidateExtractor.fromPayload(payload.toString(), pageReferer, currentPlatform).forEach(::addCandidate)
                     }
-                    if (page.isNotBlank()) finalPageUrl = page
                     statusText.text = "后台检查中：发现 ${candidates.size} 个媒体候选…"
                 }
             }
