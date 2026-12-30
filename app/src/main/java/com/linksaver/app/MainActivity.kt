@@ -411,7 +411,6 @@ private fun LinkSaverApp(sharedText: String) {
                 Box(
                     Modifier.fillMaxSize()
                         .padding(scaffoldPadding)
-                        .displayCutoutPadding()
                         .statusBarsPadding()
                 ) {
                 Box(
@@ -716,8 +715,7 @@ private fun GlassHeader(
         modifier = modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .displayCutoutPadding()
-            .padding(start = 14.dp, end = 14.dp, top = 1.dp, bottom = 7.dp),
+            .padding(start = 14.dp, end = 14.dp, top = 0.dp, bottom = 7.dp),
         contentAlignment = Alignment.Center
     ) {
         val compact = maxWidth < 360.dp
@@ -1082,27 +1080,25 @@ private fun GlassActionButton(
 
 @Composable
 private fun DownloadGlassActionButton(
-    hazeState: HazeState,
     text: String,
     symbol: String,
-    primary: Boolean,
     enabled: Boolean,
     modifier: Modifier = Modifier,
-    height: Dp = 50.dp,
+    height: Dp = 46.dp,
     onClick: () -> Unit
 ) {
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(14.dp)
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val pressScale by animateFloatAsState(
-        targetValue = if (pressed) 0.975f else 1f,
-        animationSpec = spring(dampingRatio = 0.62f, stiffness = 520f),
-        label = "download-glass-press"
+        targetValue = if (pressed) 0.985f else 1f,
+        animationSpec = spring(dampingRatio = 0.70f, stiffness = 620f),
+        label = "download-action-press"
     )
     val sheen by animateFloatAsState(
-        targetValue = if (pressed) 0.72f else 1f,
-        animationSpec = tween(durationMillis = 220),
-        label = "download-glass-sheen"
+        targetValue = if (pressed) 0.78f else 1f,
+        animationSpec = tween(durationMillis = 180),
+        label = "download-action-sheen"
     )
 
     Box(
@@ -1111,24 +1107,24 @@ private fun DownloadGlassActionButton(
             .graphicsLayer {
                 scaleX = pressScale
                 scaleY = pressScale
-                alpha = if (enabled) 1f else 0.72f
+                alpha = if (enabled) 1f else 0.76f
             }
             .clip(shape)
             .background(
-                Brush.linearGradient(
+                Brush.verticalGradient(
                     colors = listOf(
-                        Color(0xFF8BC4FF).copy(alpha = 0.25f * sheen),
-                        Color(0xFF3F83E8).copy(alpha = 0.20f),
-                        Color(0xFF9BBAFF).copy(alpha = 0.18f * sheen)
+                        Color(0xFFB7D7FF).copy(alpha = 0.18f * sheen),
+                        Color(0xFF214F9B).copy(alpha = 0.10f),
+                        Color(0xFF8EB9F7).copy(alpha = 0.15f * sheen)
                     )
                 )
             )
             .border(
-                width = 0.8.dp,
+                width = 0.6.dp,
                 brush = Brush.verticalGradient(
                     listOf(
-                        Color.White.copy(alpha = 0.62f),
-                        Color(0xFFB8D7FF).copy(alpha = 0.24f)
+                        Color.White.copy(alpha = 0.26f),
+                        Color(0xFFB9D6FF).copy(alpha = 0.13f)
                     )
                 ),
                 shape = shape
@@ -1148,9 +1144,9 @@ private fun DownloadGlassActionButton(
                 .background(
                     Brush.verticalGradient(
                         colors = listOf(
-                            Color.White.copy(alpha = 0.13f * sheen),
+                            Color.White.copy(alpha = 0.07f * sheen),
                             Color.Transparent,
-                            Color(0xFF153E83).copy(alpha = 0.08f)
+                            Color(0xFF153E83).copy(alpha = 0.045f)
                         )
                     )
                 )
@@ -1162,15 +1158,15 @@ private fun DownloadGlassActionButton(
             Text(
                 symbol,
                 color = Color.White,
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold
+                fontSize = 19.sp,
+                fontWeight = FontWeight.SemiBold
             )
             Spacer(Modifier.width(7.dp))
             Text(
                 text,
                 color = Color.White,
                 fontSize = 14.sp,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.SemiBold
             )
         }
     }
@@ -1393,7 +1389,6 @@ private fun HomeScreen(
                     CandidateCard(
                         candidate = candidate,
                         qualityLabel = label,
-                        hazeState = rootHazeState,
                         downloadTask = downloadTasks[candidate.url],
                         onDownload = { onDownload(candidate) }
                     )
@@ -1449,7 +1444,6 @@ private fun HomeScreen(
 private fun CandidateCard(
     candidate: MediaCandidate,
     qualityLabel: String,
-    hazeState: HazeState,
     downloadTask: DownloadRepository.Task?,
     onDownload: () -> Unit
 ) {
@@ -1597,10 +1591,8 @@ private fun CandidateCard(
             }
 
             DownloadGlassActionButton(
-                hazeState = hazeState,
                 text = buttonText,
                 symbol = buttonSymbol,
-                primary = !completed,
                 enabled = !queued && !running && !completed,
                 modifier = Modifier.fillMaxWidth(),
                 height = 48.dp,
