@@ -269,6 +269,13 @@ private fun LinkSaverApp(sharedText: String) {
                 MediaCandidate.fromJson(array.optJSONObject(index) ?: JSONObject())
             }
         }.getOrDefault(emptyList())
+        val diagnostics = runCatching {
+            JSONObject(data?.getStringExtra(PlatformWebResolverActivity.EXTRA_DIAGNOSTICS).orEmpty())
+        }.getOrNull()
+        val workIdLine = diagnostics?.optString("expectedAwemeId")
+            ?.takeIf { it.isNotBlank() && it != "null" }
+            ?.let { "作品 ID：$it" }
+            .orEmpty()
 
         if (result.resultCode == Activity.RESULT_OK && parsedCandidates.isNotEmpty()) {
             resultTitle = data?.getStringExtra(PlatformWebResolverActivity.EXTRA_TITLE).orEmpty()
@@ -278,7 +285,7 @@ private fun LinkSaverApp(sharedText: String) {
             candidates = parsedCandidates
             val message = data?.getStringExtra(PlatformWebResolverActivity.EXTRA_MESSAGE).orEmpty()
             val errors = data?.getStringExtra(PlatformWebResolverActivity.EXTRA_ERRORS).orEmpty()
-            status = listOf(message, errors).filter { it.isNotBlank() }.joinToString("\n")
+            status = listOf(message, workIdLine, errors).filter { it.isNotBlank() }.joinToString("\n")
         } else {
             candidates = emptyList()
             resultTitle = ""
@@ -289,7 +296,7 @@ private fun LinkSaverApp(sharedText: String) {
                 ?: data?.getStringExtra(PlatformWebResolverActivity.EXTRA_ERROR)
                 ?: "抖音页面没有返回可用的公开媒体资源。"
             val errors = data?.getStringExtra(PlatformWebResolverActivity.EXTRA_ERRORS).orEmpty()
-            status = listOf(message, errors).filter { it.isNotBlank() }.joinToString("\n")
+            status = listOf(message, workIdLine, errors).filter { it.isNotBlank() }.joinToString("\n")
         }
     }
 
