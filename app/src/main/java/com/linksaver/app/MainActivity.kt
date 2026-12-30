@@ -549,15 +549,35 @@ private fun LinkSaverApp(sharedText: String) {
                                     resultAuthor = ""
                                     resultCoverUrl = ""
                                     resultDurationMs = -1L
-                                    status = "正在加载抖音作品页，并读取页面自身返回的公开媒体数据…"
-                                    runCatching {
-                                        platformResolverLauncher.launch(
-                                            Intent(context, PlatformWebResolverActivity::class.java)
-                                                .putExtra(PlatformWebResolverActivity.EXTRA_SHARE_TEXT, input)
-                                        )
-                                    }.onFailure { error ->
-                                        isParsing = false
-                                        status = "无法启动抖音页面解析：${error.message ?: "启动失败"}"
+                                    status = "正在通过抖音原生公开详情解析逻辑读取作品…"
+                                    scope.launch {
+                                        try {
+                                            // Keep the previously working native parser as the primary path.
+                                            // The in-app page capture is only a fallback when public detail
+                                            // endpoints cannot provide a usable result.
+                                            val result = DouyinNativeParser.parse(input)
+                                            resultTitle = result.title
+                                            resultAuthor = result.author
+                                            resultCoverUrl = result.coverUrl
+                                            resultDurationMs = result.durationMs
+                                            candidates = result.candidates
+                                            status = result.message +
+                                                "\n作品 ID：" + result.awemeId +
+                                                "\n详情来源：" + result.detailEndpoint
+                                            isParsing = false
+                                        } catch (error: Exception) {
+                                            candidates = emptyList()
+                                            status = "抖音原生解析未成功（${error.message ?: "公开接口未返回可用资源"}），正在切换到页面公开数据捕获…"
+                                            runCatching {
+                                                platformResolverLauncher.launch(
+                                                    Intent(context, PlatformWebResolverActivity::class.java)
+                                                        .putExtra(PlatformWebResolverActivity.EXTRA_SHARE_TEXT, input)
+                                                )
+                                            }.onFailure { fallbackError ->
+                                                isParsing = false
+                                                status = "抖音原生解析失败：${error.message ?: "未知错误"}\n页面捕获启动失败：${fallbackError.message ?: "启动失败"}"
+                                            }
+                                        }
                                     }
                                 } else {
                                     status = "正在打开第三方平台解析页面…"
