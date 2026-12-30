@@ -1099,35 +1099,29 @@ private fun DownloadGlassActionButton(
         animationSpec = spring(dampingRatio = 0.62f, stiffness = 520f),
         label = "download-glass-press"
     )
-    val glassStyle = remember(primary) {
+    val glassStyle = remember {
         GlassStyle.clear.then {
-            // Transparent glass: no opaque grey/white fill beneath the Haze surface.
+            // Use the same clear-glass material as the floating navigation bar,
+            // but keep the fill fully transparent so the page backdrop remains visible.
             backgroundColor(Color.Transparent)
-            tint(
-                if (primary) Color(0xFF65A7F5).copy(alpha = 0.12f)
-                else Color(0xFF8CB5E5).copy(alpha = 0.07f)
-            )
-            specularIntensity(0.64f)
-            ambientResponse(0.28f)
-            edgeSoftness(5.5.dp)
+            tint(Color.Transparent)
+            specularIntensity(0.18f)
+            ambientResponse(0.12f)
+            edgeSoftness(16.dp)
             shape(shape)
-            chromaticAberrationStrength(0.06f)
-            edgeShadow(Color(0xFF376FAE).copy(alpha = 0.12f))
-            edgeOutline(
-                if (primary) Color(0xFF6FA8F0).copy(alpha = 0.38f)
-                else Color(0xFF86ACD5).copy(alpha = 0.30f),
-                0.75.dp
-            )
-            rimHighlight(0.58f, 0.9.dp, 0.11f)
+            chromaticAberrationStrength(0.025f)
+            edgeShadow(Color.Transparent)
+            edgeOutline(Color.White.copy(alpha = 0.30f), 0.6.dp)
+            rimHighlight(0.12f, 0.7.dp, 0.05f)
             pressed {
-                lightingIntensity(1.0f)
-                refractionMultiplier(1.12f)
-                whitePointDelta(0.035f)
-                scale(0.985f)
+                lightingIntensity(1f)
+                refractionMultiplier(1.08f)
+                whitePointDelta(0.04f)
+                scale(0.99f)
             }
-            interactionLightRadiusFraction(0.88f)
+            interactionLightRadiusFraction(0.82f)
             interactionPositionAnimationSpec(
-                spring(dampingRatio = 0.82f, stiffness = 330f)
+                spring(dampingRatio = 0.78f, stiffness = 280f)
             )
         }
     }
@@ -1484,8 +1478,18 @@ private fun CandidateCard(
         else -> "↓"
     }
 
-    Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(16.dp)) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Card(
+            colors = CardDefaults.cardColors(containerColor = Color.White),
+            shape = RoundedCornerShape(16.dp)
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1546,17 +1550,18 @@ private fun CandidateCard(
                 Text(downloadTask?.status.orEmpty(), color = Color(0xFFB33A3A), fontSize = 11.sp)
             }
 
-            DownloadGlassActionButton(
-                hazeState = hazeState,
-                text = buttonText,
-                symbol = buttonSymbol,
-                primary = !completed,
-                enabled = !queued && !running && !completed,
-                modifier = Modifier.fillMaxWidth(),
-                height = 50.dp,
-                onClick = onDownload
-            )
         }
+    }
+        DownloadGlassActionButton(
+            hazeState = hazeState,
+            text = buttonText,
+            symbol = buttonSymbol,
+            primary = !completed,
+            enabled = !queued && !running && !completed,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp),
+            height = 50.dp,
+            onClick = onDownload
+            )
     }
 }
 
