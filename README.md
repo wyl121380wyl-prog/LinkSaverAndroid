@@ -10,7 +10,7 @@
     <img src="https://github.com/wyl121380wyl-prog/LinkSaverAndroid/actions/workflows/build-apk.yml/badge.svg" alt="Build APK">
   </a>
   <img src="https://img.shields.io/badge/platform-Android%208.0%2B-3DDC84?logo=android&logoColor=white" alt="Android 8.0+">
-  <img src="https://img.shields.io/badge/version-1.5.7-3978F6" alt="Version 1.5.7">
+  <img src="https://img.shields.io/badge/version-1.5.8-3978F6" alt="Version 1.5.8">
 </p>
 
 <p align="center">
@@ -32,7 +32,7 @@
 - **媒体文件管理**：下载完成后可打开文件；支持从记录中删除已保存文件，也支持单独清理失败任务记录。
 - **应用内版本更新**：检查 GitHub 最新正式版，下载 APK 后交由 Android 系统安装器安装。
 - **原生 Android 界面**：Jetpack Compose 构建，采用柔和渐变背景、玻璃质感顶栏与悬浮导航栏，并适配系统状态栏、手势区域和屏幕挖孔安全区。
-- **液态玻璃交互按钮**：首页「粘贴链接」「识别并解析」使用单层液态玻璃材质；媒体结果区的「下载视频」「下载音频」「下载图片」移出纯白资源信息卡片，直接采样页面背景，使用与悬浮导航栏同源的透明玻璃材质，不叠加灰白色不透明底层。
+- **液态玻璃交互按钮**：首页「粘贴链接」「识别并解析」使用单层液态玻璃材质；媒体结果区的每个资源标题、资源信息和下载按钮合并为统一的蓝色玻璃区域块，按钮采用透明蓝色玻璃层与动态高光，不再采样浅白页面底图。
 
 ## 平台支持说明
 
@@ -164,7 +164,7 @@ LinkSaverAndroid/
 
 ## 版本信息
 
-- 当前源码版本：**1.5.7**
+- 当前源码版本：**1.5.8**
 - Android 应用 ID：`com.linksaver.app`
 - 最低 Android 版本：**Android 8.0（API 26）**
 - 最新正式版与更新记录： [GitHub Releases](https://github.com/wyl121380wyl-prog/LinkSaverAndroid/releases)

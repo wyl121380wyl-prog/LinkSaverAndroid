@@ -1091,7 +1091,7 @@ private fun DownloadGlassActionButton(
     height: Dp = 50.dp,
     onClick: () -> Unit
 ) {
-    val shape = RoundedCornerShape(18.dp)
+    val shape = RoundedCornerShape(16.dp)
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val pressScale by animateFloatAsState(
@@ -1099,32 +1099,11 @@ private fun DownloadGlassActionButton(
         animationSpec = spring(dampingRatio = 0.62f, stiffness = 520f),
         label = "download-glass-press"
     )
-    val glassStyle = remember {
-        GlassStyle.clear.then {
-            // Use the same clear-glass material as the floating navigation bar,
-            // but keep the fill fully transparent so the page backdrop remains visible.
-            backgroundColor(Color.Transparent)
-            tint(Color.Transparent)
-            specularIntensity(0.18f)
-            ambientResponse(0.12f)
-            edgeSoftness(16.dp)
-            shape(shape)
-            chromaticAberrationStrength(0.025f)
-            edgeShadow(Color.Transparent)
-            edgeOutline(Color.White.copy(alpha = 0.30f), 0.6.dp)
-            rimHighlight(0.12f, 0.7.dp, 0.05f)
-            pressed {
-                lightingIntensity(1f)
-                refractionMultiplier(1.08f)
-                whitePointDelta(0.04f)
-                scale(0.99f)
-            }
-            interactionLightRadiusFraction(0.82f)
-            interactionPositionAnimationSpec(
-                spring(dampingRatio = 0.78f, stiffness = 280f)
-            )
-        }
-    }
+    val sheen by animateFloatAsState(
+        targetValue = if (pressed) 0.72f else 1f,
+        animationSpec = tween(durationMillis = 220),
+        label = "download-glass-sheen"
+    )
 
     Box(
         modifier = modifier
@@ -1132,14 +1111,27 @@ private fun DownloadGlassActionButton(
             .graphicsLayer {
                 scaleX = pressScale
                 scaleY = pressScale
-                alpha = if (enabled) 1f else 0.84f
+                alpha = if (enabled) 1f else 0.72f
             }
-            .shadow(7.dp, shape, clip = false)
             .clip(shape)
-            .hazeGlass(
-                input = HazeInput.Sources(hazeState),
-                style = glassStyle,
-                interactionSource = interaction
+            .background(
+                Brush.linearGradient(
+                    colors = listOf(
+                        Color(0xFF8BC4FF).copy(alpha = 0.25f * sheen),
+                        Color(0xFF3F83E8).copy(alpha = 0.20f),
+                        Color(0xFF9BBAFF).copy(alpha = 0.18f * sheen)
+                    )
+                )
+            )
+            .border(
+                width = 0.8.dp,
+                brush = Brush.verticalGradient(
+                    listOf(
+                        Color.White.copy(alpha = 0.62f),
+                        Color(0xFFB8D7FF).copy(alpha = 0.24f)
+                    )
+                ),
+                shape = shape
             )
             .clickable(
                 interactionSource = interaction,
@@ -1150,20 +1142,33 @@ private fun DownloadGlassActionButton(
             .padding(horizontal = 12.dp),
         contentAlignment = Alignment.Center
     ) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.13f * sheen),
+                            Color.Transparent,
+                            Color(0xFF153E83).copy(alpha = 0.08f)
+                        )
+                    )
+                )
+        )
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
         ) {
             Text(
                 symbol,
-                color = if (primary) Color(0xFF347CCB) else Color(0xFF6483A6),
-                fontSize = 21.sp,
-                fontWeight = FontWeight.SemiBold
+                color = Color.White,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold
             )
             Spacer(Modifier.width(7.dp))
             Text(
                 text,
-                color = if (primary) Color(0xFF244F83) else Color(0xFF536B86),
+                color = Color.White,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Bold
             )
@@ -1477,37 +1482,62 @@ private fun CandidateCard(
         failed -> "↻"
         else -> "↓"
     }
+    val cardShape = RoundedCornerShape(20.dp)
 
-    Column(
+    Card(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        colors = CardDefaults.cardColors(containerColor = Color.Transparent),
+        shape = cardShape
     ) {
-        Card(
-            colors = CardDefaults.cardColors(containerColor = Color.White),
-            shape = RoundedCornerShape(16.dp)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(cardShape)
+                .background(
+                    Brush.linearGradient(
+                        colors = listOf(
+                            Color(0xFF345FB7),
+                            Color(0xFF397ED1),
+                            Color(0xFF536FCB)
+                        )
+                    )
+                )
+                .border(
+                    1.dp,
+                    Brush.verticalGradient(
+                        listOf(Color.White.copy(alpha = 0.52f), Color.White.copy(alpha = 0.10f))
+                    ),
+                    cardShape
+                )
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(9.dp)
         ) {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("$typeLabel · $qualityLabel", color = Ink, fontWeight = FontWeight.Bold)
+                Text(
+                    "$typeLabel · $qualityLabel",
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold
+                )
                 Text(
                     if (candidate.kind == MediaKind.VIDEO) candidate.resolutionLabel else candidate.fileExtension.uppercase(),
-                    color = Forest,
+                    color = Color(0xFFE1EDFF),
                     fontWeight = FontWeight.Bold
                 )
             }
-            Text(candidate.detailLabel, color = Muted, fontSize = 11.sp)
+            Text(candidate.detailLabel, color = Color(0xFFD8E6FF), fontSize = 11.sp)
             if (candidate.hasAudio == false && candidate.kind == MediaKind.VIDEO) {
-                Text("此视频资源未标记包含音轨", color = Muted, fontSize = 10.sp)
+                Text("此视频资源未标记包含音轨", color = Color(0xFFD8E6FF), fontSize = 10.sp)
             }
             if (markedWatermark) {
-                Text("平台数据标记此资源可能带水印；仍可下载。此标记只作提示，不影响下载入口。", color = Color(0xFFB45A32), fontSize = 11.sp)
+                Text(
+                    "平台数据标记此资源可能带水印；仍可下载。此标记只作提示，不影响下载入口。",
+                    color = Color(0xFFFFD7B8),
+                    fontSize = 11.sp
+                )
             }
 
             if (queued || running) {
@@ -1519,49 +1549,64 @@ private fun CandidateCard(
                     ) {
                         Text(
                             if (queued) "已加入下载队列，正在等待任务启动" else "下载进行中",
-                            color = Color(0xFF2D62C7),
+                            color = Color(0xFFE2EDFF),
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 11.sp
                         )
                         if (running && (downloadTask?.totalBytes ?: 0L) > 0L) {
-                            Text("${downloadTask?.progress ?: 0}%", color = Color(0xFF2D62C7), fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                            Text(
+                                "${downloadTask?.progress ?: 0}%",
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 11.sp
+                            )
                         }
                     }
                     if (running && (downloadTask?.totalBytes ?: 0L) > 0L) {
                         androidx.compose.material3.LinearProgressIndicator(
                             progress = { ((downloadTask?.progress ?: 0) / 100f).coerceIn(0f, 1f) },
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.fillMaxWidth(),
+                            color = Color.White,
+                            trackColor = Color.White.copy(alpha = 0.22f)
                         )
                         Text(
                             "${formatBytes(downloadTask?.downloadedBytes ?: 0L)} / ${formatBytes(downloadTask?.totalBytes ?: 0L)}",
-                            color = Muted,
+                            color = Color(0xFFD8E6FF),
                             fontSize = 10.sp
                         )
                     } else {
-                        androidx.compose.material3.LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        androidx.compose.material3.LinearProgressIndicator(
+                            modifier = Modifier.fillMaxWidth(),
+                            color = Color.White,
+                            trackColor = Color.White.copy(alpha = 0.22f)
+                        )
                     }
                 }
             } else if (completed) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     IconSprite(15, modifier = Modifier.size(17.dp))
-                    Text("已保存到设备，可在「媒体库」查看", color = Color(0xFF268765), fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                    Text(
+                        "已保存到设备，可在「媒体库」查看",
+                        color = Color(0xFFD9FFEF),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium
+                    )
                 }
             } else if (failed) {
-                Text(downloadTask?.status.orEmpty(), color = Color(0xFFB33A3A), fontSize = 11.sp)
+                Text(downloadTask?.status.orEmpty(), color = Color(0xFFFFD1D1), fontSize = 11.sp)
             }
 
-        }
-    }
-        DownloadGlassActionButton(
-            hazeState = hazeState,
-            text = buttonText,
-            symbol = buttonSymbol,
-            primary = !completed,
-            enabled = !queued && !running && !completed,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp),
-            height = 50.dp,
-            onClick = onDownload
+            DownloadGlassActionButton(
+                hazeState = hazeState,
+                text = buttonText,
+                symbol = buttonSymbol,
+                primary = !completed,
+                enabled = !queued && !running && !completed,
+                modifier = Modifier.fillMaxWidth(),
+                height = 48.dp,
+                onClick = onDownload
             )
+        }
     }
 }
 
