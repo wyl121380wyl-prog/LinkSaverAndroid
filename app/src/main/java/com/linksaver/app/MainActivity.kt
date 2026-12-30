@@ -71,6 +71,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -107,6 +108,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.draw.shadow
@@ -219,6 +221,7 @@ private fun IconSprite(
 private fun LinkSaverApp(sharedText: String) {
     val context = LocalContext.current
     val hazeState = rememberHazeState()
+    val homeListState = rememberLazyListState()
     val downloads = remember { DownloadRepository(context.applicationContext) }
     val updateManager = remember { AppUpdateManager(context.applicationContext) }
     val initialDownloadId = remember {
@@ -427,6 +430,7 @@ private fun LinkSaverApp(sharedText: String) {
                         when (targetTab) {
                 0 -> HomeScreen(
                     rootHazeState = hazeState,
+                    listState = homeListState,
                     downloadTasks = candidateDownloadTasks,
                     input = input,
                     onInput = { input = it },
@@ -998,36 +1002,44 @@ private fun GlassActionButton(
     val buttonSurface = remember(primary) {
         if (primary) {
             Brush.linearGradient(
-                listOf(Color(0xFF164DB8), Color(0xFF2876E2), Color(0xFF5367D8))
+                listOf(
+                    Color(0xFF174C9F).copy(alpha = 0.90f),
+                    Color(0xFF3F8BE8).copy(alpha = 0.82f),
+                    Color(0xFF626FDB).copy(alpha = 0.88f)
+                )
             )
         } else {
             Brush.linearGradient(
-                listOf(Color(0xFFF5F9FF), Color(0xFFDCEAFF), Color(0xFFEAF1FF))
+                listOf(
+                    Color(0xFFBBD9FF).copy(alpha = 0.84f),
+                    Color(0xFFF4F8FF).copy(alpha = 0.92f),
+                    Color(0xFFC9DCFF).copy(alpha = 0.86f)
+                )
             )
         }
     }
     val glassStyle = remember(primary) {
-        GlassStyle.clear.then {
-            backgroundColor(Color.Transparent)
+        GlassStyle.regular.then {
+            backgroundColor(Color.White.copy(alpha = 0.14f))
             tint(
-                if (primary) Color(0xFF9EC5FF).copy(alpha = 0.24f)
-                else Color.White.copy(alpha = 0.30f)
+                if (primary) Color(0xFF8FC5FF).copy(alpha = 0.38f)
+                else Color.White.copy(alpha = 0.48f)
             )
-            specularIntensity(0.88f)
-            ambientResponse(0.44f)
-            edgeSoftness(4.dp)
+            specularIntensity(0.96f)
+            ambientResponse(0.72f)
+            edgeSoftness(3.dp)
             shape(shape)
-            chromaticAberrationStrength(0.075f)
-            edgeShadow(Color.Transparent)
-            edgeOutline(Color.Transparent, 0.dp)
-            rimHighlight(0.78f, 1.05.dp, 0.18f)
+            chromaticAberrationStrength(0.085f)
+            edgeShadow(Color(0xFF173F82).copy(alpha = 0.16f))
+            edgeOutline(Color.White.copy(alpha = 0.78f), 0.9.dp)
+            rimHighlight(0.96f, 1.4.dp, 0.26f)
             pressed {
-                lightingIntensity(0.92f)
-                refractionMultiplier(1.04f)
-                whitePointDelta(0.035f)
+                lightingIntensity(1.0f)
+                refractionMultiplier(1.10f)
+                whitePointDelta(0.05f)
                 scale(0.98f)
             }
-            interactionLightRadiusFraction(0.82f)
+            interactionLightRadiusFraction(0.90f)
             interactionPositionAnimationSpec(
                 spring(dampingRatio = 0.82f, stiffness = 330f)
             )
@@ -1058,18 +1070,58 @@ private fun GlassActionButton(
             .padding(horizontal = 8.dp),
         contentAlignment = Alignment.Center
     ) {
-        // A narrow internal specular line replaces the old full white border.
+        // Glossy top-to-bottom reflection, a soft moving-light patch and a bright glass rim
+        // make the liquid-glass treatment visible even on a pale/flat backdrop.
         Box(
             Modifier
-                .fillMaxWidth(0.76f)
-                .height(1.dp)
+                .matchParentSize()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            Color.White.copy(alpha = if (primary) 0.34f else 0.52f),
+                            Color.White.copy(alpha = 0.12f),
+                            Color.Transparent,
+                            Color(0xFF163B7B).copy(alpha = if (primary) 0.15f else 0.035f)
+                        )
+                    )
+                )
+        )
+        Box(
+            Modifier
+                .align(Alignment.TopStart)
+                .offset(x = (-18).dp, y = (-28).dp)
+                .size(132.dp, 72.dp)
+                .blur(19.dp)
+                .background(Color.White.copy(alpha = if (primary) 0.30f else 0.46f), RoundedCornerShape(50))
+        )
+        Box(
+            Modifier
+                .matchParentSize()
+                .padding(1.dp)
+                .border(
+                    1.dp,
+                    Brush.linearGradient(
+                        listOf(
+                            Color.White.copy(alpha = 0.92f),
+                            Color.White.copy(alpha = 0.34f),
+                            Color(0xFFB5D6FF).copy(alpha = 0.68f),
+                            Color.White.copy(alpha = 0.76f)
+                        )
+                    ),
+                    shape
+                )
+        )
+        Box(
+            Modifier
+                .fillMaxWidth(0.72f)
+                .height(1.3.dp)
                 .align(Alignment.TopCenter)
                 .background(
                     Brush.horizontalGradient(
                         listOf(
                             Color.Transparent,
-                            Color.White.copy(alpha = 0.70f),
-                            Color.White.copy(alpha = 0.42f),
+                            Color.White.copy(alpha = 0.96f),
+                            Color.White.copy(alpha = 0.62f),
                             Color.Transparent
                         )
                     )
@@ -1099,6 +1151,7 @@ private fun GlassActionButton(
 @Composable
 private fun HomeScreen(
     rootHazeState: HazeState,
+    listState: LazyListState,
     downloadTasks: Map<String, DownloadRepository.Task>,
     input: String,
     onInput: (String) -> Unit,
@@ -1114,7 +1167,6 @@ private fun HomeScreen(
     onDownload: (MediaCandidate) -> Unit
 ) {
     val actionHazeState = rememberHazeState()
-    val listState = rememberLazyListState()
     val resultScrollScope = rememberCoroutineScope()
 
     LazyColumn(
@@ -1572,8 +1624,30 @@ private fun DownloadListScreen(
                     Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
                         Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                                Text(task.title, color = Ink, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, modifier = Modifier.weight(1f))
-                                Text(task.status, color = if (task.status == "已完成") Forest else Muted, fontSize = 10.sp)
+                                Text(
+                                    task.title,
+                                    color = Ink,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 12.sp,
+                                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    task.status,
+                                    color = when {
+                                        task.status == "已完成" -> Forest
+                                        task.status.startsWith("失败") -> Color(0xFFB33A3A)
+                                        else -> Muted
+                                    },
+                                    fontSize = 10.sp,
+                                    fontWeight = if (task.status.startsWith("失败")) FontWeight.SemiBold else FontWeight.Medium,
+                                    modifier = Modifier.widthIn(max = 72.dp),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                             if (task.totalBytes > 0) {
                                 androidx.compose.material3.LinearProgressIndicator(progress = { task.progress / 100f }, modifier = Modifier.fillMaxWidth())
