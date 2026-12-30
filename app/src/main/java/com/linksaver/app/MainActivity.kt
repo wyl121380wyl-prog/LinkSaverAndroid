@@ -1003,26 +1003,30 @@ private fun GlassActionButton(
         animationSpec = spring(dampingRatio = 0.56f, stiffness = 600f),
         label = "glass-button-press"
     )
-    val buttonSurface = if (primary) Color(0xFF6FA6F4).copy(alpha = 0.22f) else Color.White.copy(alpha = 0.16f)
     val glassStyle = remember(primary) {
         GlassStyle.regular.then {
-            backgroundColor(Color.White.copy(alpha = 0.055f))
-            tint(
-                if (primary) Color(0xFF8AB8FF).copy(alpha = 0.22f)
-                else Color(0xFFEAF3FF).copy(alpha = 0.18f)
+            // One glass layer only: let Haze render the refraction and specular response.
+            // The tint is deliberately chromatic rather than grey/white.
+            backgroundColor(
+                if (primary) Color(0xFF245DB8).copy(alpha = 0.30f)
+                else Color(0xFF9FC5F5).copy(alpha = 0.13f)
             )
-            specularIntensity(0.90f)
-            ambientResponse(0.48f)
-            edgeSoftness(2.4.dp)
+            tint(
+                if (primary) Color(0xFF79AEFF).copy(alpha = 0.24f)
+                else Color(0xFFBBD9FF).copy(alpha = 0.20f)
+            )
+            specularIntensity(0.92f)
+            ambientResponse(0.52f)
+            edgeSoftness(2.0.dp)
             shape(shape)
-            chromaticAberrationStrength(0.085f)
-            edgeShadow(Color(0xFF173F82).copy(alpha = 0.12f))
-            edgeOutline(Color.White.copy(alpha = 0.58f), 0.8.dp)
-            rimHighlight(0.82f, 1.1.dp, 0.16f)
+            chromaticAberrationStrength(0.10f)
+            edgeShadow(Color(0xFF173F82).copy(alpha = 0.15f))
+            edgeOutline(Color.White.copy(alpha = 0.64f), 0.8.dp)
+            rimHighlight(0.88f, 1.15.dp, 0.19f)
             pressed {
                 lightingIntensity(1.0f)
-                refractionMultiplier(1.10f)
-                whitePointDelta(0.05f)
+                refractionMultiplier(1.12f)
+                whitePointDelta(0.045f)
                 scale(0.98f)
             }
             interactionLightRadiusFraction(0.90f)
@@ -1039,9 +1043,8 @@ private fun GlassActionButton(
                 scaleX = pressScale
                 scaleY = pressScale
             }
-            .shadow(if (primary) 12.dp else 8.dp, shape, clip = false)
+            .shadow(if (primary) 10.dp else 6.dp, shape, clip = false)
             .clip(shape)
-            .background(buttonSurface, shape)
             .hazeGlass(
                 input = HazeInput.Sources(hazeState),
                 style = glassStyle,
@@ -1056,63 +1059,6 @@ private fun GlassActionButton(
             .padding(horizontal = 8.dp),
         contentAlignment = Alignment.Center
     ) {
-        // Glossy top-to-bottom reflection, a soft moving-light patch and a bright glass rim
-        // make the liquid-glass treatment visible even on a pale/flat backdrop.
-        Box(
-            Modifier
-                .matchParentSize()
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            Color.White.copy(alpha = if (primary) 0.30f else 0.36f),
-                            Color.White.copy(alpha = 0.09f),
-                            Color.Transparent,
-                            Color(0xFF163B7B).copy(alpha = if (primary) 0.09f else 0.025f)
-                        )
-                    )
-                )
-        )
-        Box(
-            Modifier
-                .align(Alignment.TopStart)
-                .offset(x = (-18).dp, y = (-28).dp)
-                .size(132.dp, 72.dp)
-                .blur(19.dp)
-                .background(Color.White.copy(alpha = if (primary) 0.22f else 0.28f), RoundedCornerShape(50))
-        )
-        Box(
-            Modifier
-                .matchParentSize()
-                .padding(1.dp)
-                .border(
-                    1.dp,
-                    Brush.linearGradient(
-                        listOf(
-                            Color.White.copy(alpha = 0.92f),
-                            Color.White.copy(alpha = 0.34f),
-                            Color(0xFFB5D6FF).copy(alpha = 0.68f),
-                            Color.White.copy(alpha = 0.76f)
-                        )
-                    ),
-                    shape
-                )
-        )
-        Box(
-            Modifier
-                .fillMaxWidth(0.72f)
-                .height(1.3.dp)
-                .align(Alignment.TopCenter)
-                .background(
-                    Brush.horizontalGradient(
-                        listOf(
-                            Color.Transparent,
-                            Color.White.copy(alpha = 0.96f),
-                            Color.White.copy(alpha = 0.62f),
-                            Color.Transparent
-                        )
-                    )
-                )
-        )
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
@@ -1134,7 +1080,6 @@ private fun GlassActionButton(
     }
 }
 
-
 @Composable
 private fun DownloadGlassActionButton(
     hazeState: HazeState,
@@ -1155,23 +1100,35 @@ private fun DownloadGlassActionButton(
         label = "download-glass-press"
     )
     val glassStyle = remember(primary) {
-        GlassStyle.regular.then {
-            backgroundColor((if (primary) Color(0xFF1D5EBB) else Color(0xFF365B86)).copy(alpha = 0.30f))
-            tint((if (primary) Color(0xFF76AEFF) else Color(0xFF9DBBE0)).copy(alpha = 0.24f))
-            specularIntensity(0.72f)
-            ambientResponse(0.42f)
-            edgeSoftness(1.8.dp)
+        GlassStyle.clear.then {
+            // Transparent glass: no opaque grey/white fill beneath the Haze surface.
+            backgroundColor(Color.Transparent)
+            tint(
+                if (primary) Color(0xFF65A7F5).copy(alpha = 0.12f)
+                else Color(0xFF8CB5E5).copy(alpha = 0.07f)
+            )
+            specularIntensity(0.64f)
+            ambientResponse(0.28f)
+            edgeSoftness(5.5.dp)
             shape(shape)
-            chromaticAberrationStrength(0.035f)
-            edgeShadow(Color(0xFF174A91).copy(alpha = 0.20f))
-            edgeOutline(Color.White.copy(alpha = 0.66f), 0.9.dp)
-            rimHighlight(0.62f, 0.9.dp, 0.12f)
+            chromaticAberrationStrength(0.06f)
+            edgeShadow(Color(0xFF376FAE).copy(alpha = 0.12f))
+            edgeOutline(
+                if (primary) Color(0xFF6FA8F0).copy(alpha = 0.38f)
+                else Color(0xFF86ACD5).copy(alpha = 0.30f),
+                0.75.dp
+            )
+            rimHighlight(0.58f, 0.9.dp, 0.11f)
             pressed {
-                lightingIntensity(0.9f)
-                refractionMultiplier(1.06f)
+                lightingIntensity(1.0f)
+                refractionMultiplier(1.12f)
+                whitePointDelta(0.035f)
                 scale(0.985f)
             }
-            interactionLightRadiusFraction(0.82f)
+            interactionLightRadiusFraction(0.88f)
+            interactionPositionAnimationSpec(
+                spring(dampingRatio = 0.82f, stiffness = 330f)
+            )
         }
     }
 
@@ -1181,11 +1138,10 @@ private fun DownloadGlassActionButton(
             .graphicsLayer {
                 scaleX = pressScale
                 scaleY = pressScale
-                alpha = if (enabled) 1f else 0.62f
+                alpha = if (enabled) 1f else 0.84f
             }
             .shadow(7.dp, shape, clip = false)
             .clip(shape)
-            .background(Color(0xFF285FAD).copy(alpha = 0.24f), shape)
             .hazeGlass(
                 input = HazeInput.Sources(hazeState),
                 style = glassStyle,
@@ -1200,27 +1156,23 @@ private fun DownloadGlassActionButton(
             .padding(horizontal = 12.dp),
         contentAlignment = Alignment.Center
     ) {
-        // One continuous specular reflection follows the same rounded glass surface.
-        Box(
-            Modifier
-                .matchParentSize()
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            Color.White.copy(alpha = if (pressed) 0.22f else 0.17f),
-                            Color.White.copy(alpha = 0.045f),
-                            Color.Transparent
-                        )
-                    )
-                )
-        )
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
         ) {
-            Text(symbol, color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
+            Text(
+                symbol,
+                color = if (primary) Color(0xFF347CCB) else Color(0xFF6483A6),
+                fontSize = 21.sp,
+                fontWeight = FontWeight.SemiBold
+            )
             Spacer(Modifier.width(7.dp))
-            Text(text, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            Text(
+                text,
+                color = if (primary) Color(0xFF244F83) else Color(0xFF536B86),
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold
+            )
         }
     }
 }
