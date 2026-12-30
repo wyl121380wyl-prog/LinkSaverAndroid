@@ -1140,6 +1140,7 @@ private fun DownloadGlassActionButton(
     hazeState: HazeState,
     text: String,
     symbol: String,
+    primary: Boolean,
     enabled: Boolean,
     modifier: Modifier = Modifier,
     height: Dp = 50.dp,
