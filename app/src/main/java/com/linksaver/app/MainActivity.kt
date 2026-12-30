@@ -1,6 +1,5 @@
 package com.linksaver.app
 
-import android.app.Activity
 import android.app.DownloadManager
 import android.content.ClipboardManager
 import android.net.Uri
@@ -12,8 +11,6 @@ import android.os.Build
 import android.content.pm.PackageManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
 import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.HazeState
@@ -532,7 +529,868 @@ private fun LinkSaverApp(sharedText: String) {
                         }
                     },
 
-                    onDownload = { onDownload(candidate) }
+                    onDownload = { candidate ->
+                        val requestUserAgent = if (
+                            candidate.sourceField.startsWith("douyin.", ignoreCase = true)
+                        ) DouyinNativeParser.DOWNLOAD_USER_AGENT else null
+                        runCatching {
+                            downloads.enqueue(
+                                candidate = candidate,
+                                pageReferer = candidate.referer,
+                                userAgentOverride = requestUserAgent
+                            )
+                        }
+                            .onSuccess { taskId ->
+                                val folder = when (candidate.kind) {
+                                    MediaKind.IMAGE -> "Pictures"
+                                    MediaKind.AUDIO -> "Music"
+                                    else -> "Movies"
+                                }
+                                candidateDownloadTaskIds =
+                                    candidateDownloadTaskIds + (candidate.url to taskId)
+                                tasks = downloads.tasks()
+                                val initialTask = tasks.firstOrNull { it.id == taskId }
+                                    ?: DownloadRepository.Task(
+                                        id = taskId,
+                                        title = candidate.fileExtension,
+                                        status = "等待中",
+                                        progress = 0,
+                                        downloadedBytes = 0L,
+                                        totalBytes = 0L,
+                                        mimeType = candidate.mimeType,
+                                        localUri = null
+                                    )
+                                candidateDownloadTasks =
+                                    candidateDownloadTasks + (candidate.url to initialTask)
+                                status = "下载任务已加入队列：$folder/LinkSaver。当前卡片会显示实时进度，也可在「下载」页查看全部任务。"
+                            }
+                            .onFailure { status = "下载任务创建失败：" + (it.message ?: "未知错误") }
+                    }
+                )
+                1 -> DownloadListScreen("下载任务", tasks, downloads, listState = downloadsListState, onRefresh = { tasks = downloads.tasks() })
+                2 -> DownloadListScreen("本地媒体", tasks, downloads, listState = libraryListState, onRefresh = { tasks = downloads.tasks() }, libraryMode = true)
+                else -> SettingsScreen(
+                    currentVersion = updateManager.currentVersion(),
+                    updateStatus = updateMessage,
+                    isCheckingUpdate = isCheckingUpdate,
+                    hasDownloadedUpdate = updateDownloadId?.let { updateManager.downloadedApkFile(it) != null } == true,
+                    onCheckUpdate = { checkForUpdates(true) },
+                    onInstallUpdate = installDownloadedUpdate,
+                    scrollState = settingsScrollState
+                )
+                        }
+                    }
+                }
+            }
+        }
+        }
+        GlassHeader(
+            hazeState = hazeState,
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
+        val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+        AnimatedVisibility(
+            visible = !imeVisible,
+            enter = fadeIn(tween(150)) + slideInVertically(tween(210)) { height -> height / 2 },
+            exit = fadeOut(tween(105)) + slideOutVertically(tween(165)) { height -> height / 2 },
+            modifier = Modifier.align(Alignment.BottomCenter)
+        ) {
+            GlassBottomBar(
+                hazeState = hazeState,
+                selected = activeTab,
+                onSelected = { activeTab = it }
+            )
+        }
+    }
+
+    if (showUpdatePrompt && latestRelease != null) {
+        val release = latestRelease!!
+        AlertDialog(
+            onDismissRequest = {
+                updateManager.dismissRelease(release.version)
+                showUpdatePrompt = false
+            },
+            title = { Text("发现 LinkSaver 新版本 " + release.version) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(release.name, fontWeight = FontWeight.Bold)
+                    Text(
+                        release.notes.ifBlank { "此版本包含功能改进与问题修复。" }.take(900),
+                        color = Muted,
+                        fontSize = 12.sp
+                    )
+                    Text("下载后将由 Android 系统显示安装确认；不会静默安装。", color = Muted, fontSize = 11.sp)
+                }
+            },
+            confirmButton = {
+                Button(onClick = beginUpdateDownload) { Text("下载并更新") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    updateManager.dismissRelease(release.version)
+                    showUpdatePrompt = false
+                }) { Text("稍后") }
+            }
+        )
+    }
+
+    if (showInstallPrompt) {
+        AlertDialog(
+            onDismissRequest = { showInstallPrompt = false },
+            title = { Text("更新包已下载") },
+            text = { Text("LinkSaver " + (updateManager.pendingDownloadVersion() ?: "") + " 已下载完成。现在打开 Android 系统安装界面吗？") },
+            confirmButton = {
+                Button(onClick = {
+                    showInstallPrompt = false
+                    installDownloadedUpdate()
+                }) { Text("安装更新") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showInstallPrompt = false }) { Text("稍后") }
+            }
+        )
+    }
+
+}
+
+
+
+@Composable
+private fun SoftGlassBackdrop() {
+    Canvas(Modifier.fillMaxSize()) {
+        drawRect(
+            brush = Brush.linearGradient(
+                colors = listOf(
+                    Color(0xFFF8FAFF),
+                    Color(0xFFEAF0FF),
+                    Color(0xFFF0ECFF)
+                ),
+                start = Offset.Zero,
+                end = Offset(size.width, size.height)
+            )
+        )
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(Color(0xFFBFD5FF).copy(alpha = 0.48f), Color.Transparent),
+                center = Offset(size.width * 0.08f, size.height * 0.12f),
+                radius = size.minDimension * 0.72f
+            ),
+            radius = size.minDimension * 0.72f,
+            center = Offset(size.width * 0.08f, size.height * 0.12f)
+        )
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(Color(0xFFD8C8FF).copy(alpha = 0.38f), Color.Transparent),
+                center = Offset(size.width * 0.92f, size.height * 0.80f),
+                radius = size.minDimension * 0.62f
+            ),
+            radius = size.minDimension * 0.62f,
+            center = Offset(size.width * 0.92f, size.height * 0.80f)
+        )
+    }
+}
+
+@Composable
+private fun GlassHeader(
+    hazeState: HazeState,
+    modifier: Modifier = Modifier
+) {
+    val shape = RoundedCornerShape(28.dp)
+    val glassStyle = remember {
+        GlassStyle.regular.then {
+            backgroundColor(Color(0xFFF7F9FF).copy(alpha = 0.80f))
+            tint(Color(0xFFEAF1FF).copy(alpha = 0.12f))
+            specularIntensity(0.18f)
+            ambientResponse(0.14f)
+            edgeSoftness(16.dp)
+            shape(shape)
+            chromaticAberrationStrength(0.025f)
+            edgeShadow(Color.Transparent)
+            edgeOutline(Color.Transparent, 0.dp)
+            rimHighlight(0.07f, 0.6.dp, 0.035f)
+        }
+    }
+
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .padding(start = 14.dp, end = 14.dp, top = 0.dp, bottom = 7.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        val compact = maxWidth < 360.dp
+        val headerHeight = if (compact) 68.dp else 76.dp
+        Box(
+            modifier = Modifier
+                .widthIn(max = 760.dp)
+                .fillMaxWidth()
+                .height(headerHeight)
+                .shadow(12.dp, shape, clip = false)
+                .clip(shape)
+        ) {
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .hazeGlass(
+                        input = HazeInput.Sources(hazeState),
+                        style = glassStyle
+                    )
+            )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = if (compact) 13.dp else 17.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .shadow(6.dp, RoundedCornerShape(16.dp), clip = false)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(
+                            Brush.linearGradient(
+                                listOf(
+                                    Color(0xFF27C7F4),
+                                    Color(0xFF3978F6),
+                                    Color(0xFF806BEF)
+                                )
+                            )
+                        )
+                        .border(
+                            1.dp,
+                            Brush.verticalGradient(
+                                listOf(Color.White.copy(alpha = 0.92f), Color.White.copy(alpha = 0.28f))
+                            ),
+                            RoundedCornerShape(16.dp)
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Image(
+                        painter = painterResource(R.drawable.ic_linksaver_mark),
+                        contentDescription = null,
+                        modifier = Modifier.fillMaxSize().padding(2.dp),
+                        contentScale = ContentScale.Fit
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    Text(
+                        "LinkSaver",
+                        color = Color(0xFF1B2948),
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = if (compact) 18.sp else 20.sp
+                    )
+                    Text(
+                        "一键解析 · 轻松下载",
+                        color = Color(0xFF5B6F91),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+                if (!compact) {
+                    Text(
+                        "LINK MEDIA",
+                        color = Color(0xFF5E76A7),
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.1.sp
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GlassBottomBar(
+    hazeState: HazeState,
+    selected: Int,
+    onSelected: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val labels = listOf("首页", "下载", "媒体库", "设置")
+    val barInteraction = remember { MutableInteractionSource() }
+    val shape = RoundedCornerShape(30.dp)
+
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .displayCutoutPadding()
+            .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 9.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        val width = maxWidth.coerceAtMost(560.dp)
+        val itemWidth = (width - 8.dp) / labels.size
+        val indicatorOffset by animateDpAsState(
+            targetValue = itemWidth * selected,
+            animationSpec = spring(dampingRatio = 0.72f, stiffness = 280f),
+            label = "glass-tab-indicator"
+        )
+        val glowOffset by animateDpAsState(
+            targetValue = itemWidth * selected,
+            animationSpec = spring(dampingRatio = 0.90f, stiffness = 165f),
+            label = "glass-tab-glow"
+        )
+        val indicatorScale = remember { Animatable(1f) }
+        LaunchedEffect(selected) {
+            indicatorScale.snapTo(0.92f)
+            indicatorScale.animateTo(
+                1f,
+                animationSpec = spring(dampingRatio = 0.58f, stiffness = 440f)
+            )
+        }
+
+        val glassStyle = remember {
+            GlassStyle.clear.then {
+                backgroundColor(Color(0xFFF8FAFF).copy(alpha = 0.93f))
+                tint(Color(0xFFEAF2FF).copy(alpha = 0.08f))
+                specularIntensity(0.18f)
+                ambientResponse(0.12f)
+                edgeSoftness(16.dp)
+                shape(shape)
+                chromaticAberrationStrength(0.025f)
+                edgeShadow(Color.Transparent)
+                edgeOutline(Color.Transparent, 0.dp)
+                rimHighlight(0.08f, 0.6.dp, 0.04f)
+                pressed {
+                    lightingIntensity(1f)
+                    refractionMultiplier(1.08f)
+                    whitePointDelta(0.04f)
+                    scale(0.99f)
+                }
+                interactionLightRadiusFraction(0.82f)
+                interactionPositionAnimationSpec(
+                    spring(dampingRatio = 0.78f, stiffness = 280f)
+                )
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .width(width)
+                .height(82.dp)
+                .shadow(12.dp, shape, clip = false)
+                .clip(shape)
+                .hazeGlass(
+                    input = HazeInput.Sources(hazeState),
+                    style = glassStyle,
+                    interactionSource = barInteraction
+                )
+        ) {
+            Box(
+                modifier = Modifier
+                    .offset(x = glowOffset + 4.dp, y = 22.dp)
+                    .width(itemWidth)
+                    .height(40.dp)
+                    .clip(RoundedCornerShape(30.dp))
+                    .background(
+                        Brush.radialGradient(
+                            listOf(
+                                Color(0xFF76C7FF).copy(alpha = 0.52f),
+                                Color(0xFF9C8CFF).copy(alpha = 0.30f),
+                                Color.Transparent
+                            )
+                        )
+                    )
+                    .blur(17.dp)
+            )
+
+            Box(
+                modifier = Modifier
+                    .offset(x = indicatorOffset + 4.dp, y = 7.dp)
+                    .width(itemWidth)
+                    .height(68.dp)
+                    .graphicsLayer {
+                        scaleX = indicatorScale.value
+                        scaleY = indicatorScale.value
+                    }
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                Color.White.copy(alpha = 0.68f),
+                                Color(0xFFDDEAFF).copy(alpha = 0.48f),
+                                Color(0xFFC9D9FF).copy(alpha = 0.34f)
+                            )
+                        )
+                    )
+                    .border(
+                        0.6.dp,
+                        Color.White.copy(alpha = 0.52f),
+                        RoundedCornerShape(24.dp)
+                    )
+            )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 4.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                labels.forEachIndexed { index, label ->
+                    val isSelected = selected == index
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(22.dp))
+                            .clickable(
+                                interactionSource = barInteraction,
+                                indication = null
+                            ) {
+                                if (selected != index) onSelected(index)
+                            },
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        AnimatedContent(
+                            targetState = isSelected,
+                            transitionSpec = {
+                                (fadeIn(tween(170)) +
+                                    slideInVertically(tween(210)) { height -> height / 3 }) togetherWith
+                                    (fadeOut(tween(110)) +
+                                        slideOutVertically(tween(160)) { height -> -height / 3 })
+                            },
+                            label = "tab-content-$index"
+                        ) { active ->
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                IconSprite(
+                                    index = 17 + index,
+                                    modifier = Modifier.size(if (active) 21.dp else 20.dp),
+                                    tint = if (active) Color(0xFF2D62C7) else Color(0xFF53627D)
+                                )
+                                Text(
+                                    label,
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 1.dp),
+                                    color = if (active) Color(0xFF2857B3) else Color(0xFF4E5D77),
+                                    fontSize = if (active) 10.5.sp else 10.sp,
+                                    lineHeight = 12.sp,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GlassActionButton(
+    hazeState: HazeState,
+    text: String,
+    symbol: String,
+    primary: Boolean,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    height: Dp = 56.dp,
+    onClick: () -> Unit
+) {
+    val shape = RoundedCornerShape(19.dp)
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed) 0.965f else 1f,
+        animationSpec = spring(dampingRatio = 0.56f, stiffness = 600f),
+        label = "glass-button-press"
+    )
+    val glassStyle = remember(primary) {
+        GlassStyle.regular.then {
+            // One glass layer only: let Haze render the refraction and specular response.
+            // The tint is deliberately chromatic rather than grey/white.
+            backgroundColor(
+                if (primary) Color(0xFF245DB8).copy(alpha = 0.30f)
+                else Color(0xFF9FC5F5).copy(alpha = 0.13f)
+            )
+            tint(
+                if (primary) Color(0xFF79AEFF).copy(alpha = 0.24f)
+                else Color(0xFFBBD9FF).copy(alpha = 0.20f)
+            )
+            specularIntensity(0.92f)
+            ambientResponse(0.52f)
+            edgeSoftness(2.0.dp)
+            shape(shape)
+            chromaticAberrationStrength(0.10f)
+            edgeShadow(Color(0xFF173F82).copy(alpha = 0.15f))
+            edgeOutline(Color.White.copy(alpha = 0.64f), 0.8.dp)
+            rimHighlight(0.88f, 1.15.dp, 0.19f)
+            pressed {
+                lightingIntensity(1.0f)
+                refractionMultiplier(1.12f)
+                whitePointDelta(0.045f)
+                scale(0.98f)
+            }
+            interactionLightRadiusFraction(0.90f)
+            interactionPositionAnimationSpec(
+                spring(dampingRatio = 0.82f, stiffness = 330f)
+            )
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .height(height)
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            }
+            .shadow(if (primary) 10.dp else 6.dp, shape, clip = false)
+            .clip(shape)
+            .hazeGlass(
+                input = HazeInput.Sources(hazeState),
+                style = glassStyle,
+                interactionSource = interaction
+            )
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                enabled = enabled,
+                onClick = onClick
+            )
+            .padding(horizontal = 8.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Text(
+                symbol,
+                color = if (primary) Color.White else Color(0xFF315A9E),
+                fontSize = 21.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(Modifier.width(7.dp))
+            Text(
+                text,
+                color = if (primary) Color.White else Color(0xFF24365B),
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+    }
+}
+
+@Composable
+private fun DownloadGlassActionButton(
+    text: String,
+    symbol: String,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    height: Dp = 46.dp,
+    onClick: () -> Unit
+) {
+    val shape = RoundedCornerShape(14.dp)
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed) 0.985f else 1f,
+        animationSpec = spring(dampingRatio = 0.70f, stiffness = 620f),
+        label = "download-action-press"
+    )
+    val sheen by animateFloatAsState(
+        targetValue = if (pressed) 0.78f else 1f,
+        animationSpec = tween(durationMillis = 180),
+        label = "download-action-sheen"
+    )
+
+    Box(
+        modifier = modifier
+            .height(height)
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+                alpha = if (enabled) 1f else 0.76f
+            }
+            .clip(shape)
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(
+                        Color(0xFFB7D7FF).copy(alpha = 0.18f * sheen),
+                        Color(0xFF214F9B).copy(alpha = 0.10f),
+                        Color(0xFF8EB9F7).copy(alpha = 0.15f * sheen)
+                    )
+                )
+            )
+            .border(
+                width = 0.6.dp,
+                brush = Brush.verticalGradient(
+                    listOf(
+                        Color.White.copy(alpha = 0.26f),
+                        Color(0xFFB9D6FF).copy(alpha = 0.13f)
+                    )
+                ),
+                shape = shape
+            )
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                enabled = enabled,
+                onClick = onClick
+            )
+            .padding(horizontal = 12.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.07f * sheen),
+                            Color.Transparent,
+                            Color(0xFF153E83).copy(alpha = 0.045f)
+                        )
+                    )
+                )
+        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Text(
+                symbol,
+                color = Color.White,
+                fontSize = 19.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(Modifier.width(7.dp))
+            Text(
+                text,
+                color = Color.White,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+    }
+}
+
+@Composable
+private fun HomeScreen(
+    rootHazeState: HazeState,
+    listState: LazyListState,
+    downloadTasks: Map<String, DownloadRepository.Task>,
+    input: String,
+    onInput: (String) -> Unit,
+    status: String,
+    candidates: List<MediaCandidate>,
+    isParsing: Boolean,
+    resultTitle: String,
+    resultAuthor: String,
+    resultCoverUrl: String,
+    resultDurationMs: Long,
+    onPaste: () -> Unit,
+    onParse: () -> Unit,
+    onDownload: (MediaCandidate) -> Unit
+) {
+    val actionHazeState = rememberHazeState()
+    val resultScrollScope = rememberCoroutineScope()
+
+    LazyColumn(
+        state = listState,
+        modifier = Modifier.fillMaxSize().imePadding(),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(
+            start = 16.dp,
+            top = 98.dp,
+            end = 16.dp,
+            bottom = 160.dp
+        ),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        item {
+            val bannerShape = RoundedCornerShape(24.dp)
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Color.Transparent),
+                shape = bannerShape
+            ) {
+                Box(Modifier.fillMaxWidth()) {
+                    Box(
+                        Modifier
+                            .matchParentSize()
+                            .hazeSource(state = actionHazeState)
+                    ) {
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.linearGradient(
+                                        listOf(
+                                            Color(0xFF5E66CF).copy(alpha = 0.96f),
+                                            Color(0xFF397FDC).copy(alpha = 0.92f),
+                                            Color(0xFF527FE7).copy(alpha = 0.90f)
+                                        )
+                                    ),
+                                    bannerShape
+                                )
+                        )
+                    }
+                    Column(
+                        Modifier.fillMaxWidth().padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                    Text("SMART LINK MEDIA", color = Color(0xFFDCE8FF), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Text("一键解析，轻松保存", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 23.sp)
+                    Text("粘贴分享文案，或从其他应用分享链接；抖音和哔哩哔哩结果直接在本页展示。", color = Color(0xFFF0F4FF), fontSize = 12.sp)
+                    OutlinedTextField(
+                        value = input,
+                        onValueChange = onInput,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color(0xFFF9FBFF)),
+                        label = {
+                            Text("分享链接 / 分享文案", fontSize = 12.sp)
+                        },
+                        minLines = 3,
+                        maxLines = 5,
+                        placeholder = {
+                            Text(
+                                "粘贴抖音、小红书、B站等平台分享文案或媒体直链…",
+                                color = Color(0xFF64748B),
+                                fontSize = 13.sp
+                            )
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = Color(0xFFF9FBFF),
+                            unfocusedContainerColor = Color(0xFFF9FBFF),
+                            disabledContainerColor = Color(0xFFF1F5FB),
+                            focusedTextColor = Color(0xFF17233D),
+                            unfocusedTextColor = Color(0xFF17233D),
+                            focusedPlaceholderColor = Color(0xFF64748B),
+                            unfocusedPlaceholderColor = Color(0xFF64748B),
+                            focusedLabelColor = Color(0xFF315FC6),
+                            unfocusedLabelColor = Color(0xFF53627A),
+                            focusedBorderColor = Color(0xFF315FC6),
+                            unfocusedBorderColor = Color(0xFFB8C5D9),
+                            cursorColor = Color(0xFF315FC6)
+                        )
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                        GlassActionButton(
+                            hazeState = actionHazeState,
+                            text = "粘贴链接",
+                            symbol = "↧",
+                            primary = false,
+                            enabled = true,
+                            modifier = Modifier.weight(1f),
+                            onClick = onPaste
+                        )
+                        GlassActionButton(
+                            hazeState = actionHazeState,
+                            text = if (isParsing) "解析中…" else "识别并解析",
+                            symbol = "⌕",
+                            primary = true,
+                            enabled = !isParsing,
+                            modifier = Modifier.weight(1.2f),
+                            onClick = onParse
+                        )
+                    }
+                }
+            }
+            }
+        }
+        item {
+            Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text("当前状态", fontWeight = FontWeight.Bold, color = Ink)
+                    Text(status, color = Muted, fontSize = 12.sp)
+                    if (candidates.isNotEmpty() && !isParsing) {
+                        ParseResultNotice(
+                            resourceCount = candidates.size,
+                            onClick = {
+                                resultScrollScope.launch {
+                                    listState.animateScrollToItem(3)
+                                }
+                            }
+                        )
+                    }
+                }
+            }
+        }
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("首批平台", color = Ink, fontWeight = FontWeight.Bold)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    listOf(
+                        0 to "抖音",
+                        1 to "小红书",
+                        2 to "哔哩哔哩",
+                        3 to "快手",
+                        4 to "微博"
+                    ).forEach { (iconIndex, name) ->
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            IconSprite(iconIndex, modifier = Modifier.size(42.dp))
+                            Text(
+                                name,
+                                color = Ink,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                            )
+                        }
+                    }
+                }
+                Text("抖音和哔哩哔哩使用原生公开接口解析；小红书、微博和快手目前仍使用实验性解析入口。公开资源会受登录状态、版权、地区及平台风控影响。", color = Muted, fontSize = 10.sp)
+            }
+        }
+        if (candidates.isNotEmpty()) {
+            item {
+                Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(16.dp)) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("解析结果", color = Ink, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        if (resultCoverUrl.startsWith("https://")) {
+                            AsyncImage(
+                                model = resultCoverUrl,
+                                contentDescription = "作品封面",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxWidth().height(180.dp).clip(RoundedCornerShape(12.dp))
+                            )
+                        }
+                        if (resultTitle.isNotBlank()) Text(resultTitle, color = Ink, fontWeight = FontWeight.SemiBold)
+                        if (resultAuthor.isNotBlank()) Text("作者：$resultAuthor", color = Muted, fontSize = 12.sp)
+                        if (resultDurationMs > 0) Text("时长：${formatDuration(resultDurationMs)}", color = Muted, fontSize = 12.sp)
+                        Text("已找到 ${candidates.count { it.kind == MediaKind.VIDEO }} 个视频版本、${candidates.count { it.kind == MediaKind.AUDIO }} 个音频资源、${candidates.count { it.kind == MediaKind.IMAGE }} 张图片。", color = Muted, fontSize = 11.sp)
+                    }
+                }
+            }
+
+            val videoItems = com.linksaver.app.domain.CandidateRanking.rank(candidates.filter { it.kind == MediaKind.VIDEO })
+            val audioItems = com.linksaver.app.domain.CandidateRanking.rank(candidates.filter { it.kind == MediaKind.AUDIO })
+            val imageItems = com.linksaver.app.domain.CandidateRanking.rank(candidates.filter { it.kind == MediaKind.IMAGE })
+            val highestVideo = videoItems.firstOrNull()
+            val smallestVideo = videoItems.lastOrNull()
+
+            if (videoItems.isNotEmpty()) {
+                item { Text("视频清晰度", color = Ink, fontWeight = FontWeight.Bold) }
+                items(videoItems, key = { it.url }) { candidate ->
+                    val label = when {
+                        candidate.watermark == WatermarkStatus.PLATFORM_MARKED_WATERMARKED -> "平台标记带水印"
+                        candidate == highestVideo && videoItems.size > 1 -> "最高画质"
+                        candidate == smallestVideo && videoItems.size > 1 -> "省流 / 小体积"
+                        else -> "可选画质"
+                    }
+                    CandidateCard(
+                        candidate = candidate,
+                        qualityLabel = label,
+                        downloadTask = downloadTasks[candidate.url],
+                        onDownload = { onDownload(candidate) }
                     )
                 }
                 if (videoItems.size > 1) {
