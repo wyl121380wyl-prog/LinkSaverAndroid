@@ -508,7 +508,23 @@ private fun LinkSaverApp(sharedText: String) {
                                                 "\n详情来源：" + result.detailEndpoint
                                         } catch (error: Exception) {
                                             candidates = emptyList()
-                                            status = error.message ?: "抖音公开接口解析失败；没有打开抖音访客页面。"
+                                            val nativeFailure = error.message
+                                                ?.replace(Regex("\\s+"), " ")
+                                                ?.take(260)
+                                                .orEmpty()
+                                            status = "抖音原生详情接口未能取得作品数据" +
+                                                (if (nativeFailure.isBlank()) "。" else "：$nativeFailure。") +
+                                                "正在切换到 HelloTik 页面解析；请在页面中点击「解析视频」。"
+                                            runCatching {
+                                                context.startActivity(
+                                                    Intent(context, HelloTikWebActivity::class.java)
+                                                        .putExtra(HelloTikWebActivity.EXTRA_SHARE_URL, analysis.url.orEmpty())
+                                                        .putExtra(HelloTikWebActivity.EXTRA_SHARE_TEXT, input)
+                                                )
+                                            }.onFailure { launchError ->
+                                                status = "原生解析失败，且无法打开 HelloTik 页面：" +
+                                                    (launchError.message ?: "启动失败")
+                                            }
                                         } finally {
                                             isParsing = false
                                         }
