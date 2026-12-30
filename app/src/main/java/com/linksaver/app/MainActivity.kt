@@ -366,18 +366,25 @@ private fun LinkSaverApp(sharedText: String) {
     }
 
     // Mirror the real background-worker state into result cards while they are visible.
+
     LaunchedEffect(activeTab, candidateDownloadTaskIds) {
         if (activeTab == 0 && candidateDownloadTaskIds.isNotEmpty()) {
             while (true) {
                 val latestTasks = withContext(Dispatchers.IO) { downloads.tasks() }
                 tasks = latestTasks
-                val latestByCandidate = candidateDownloadTaskIds.mapNotNull { (url, taskId) ->
-                    latestTasks.firstOrNull { task -> task.id == taskId }?.let { task -> url to task }
+                val tasksById = latestTasks.associateBy { it.id }
+
+                // When a file is deleted from Library, its task record disappears.
+                // Remove the stale mapping too, which resets its result card to Download.
+                val retainedIds = retainExistingCandidateTaskIds(candidateDownloadTaskIds, latestTasks)
+                val latestByCandidate = retainedIds.mapNotNull { (url, taskId) ->
+                    tasksById[taskId]?.let { task -> url to task }
                 }.toMap()
-                candidateDownloadTasks = candidateDownloadTasks + latestByCandidate
-                val hasActiveTask = candidateDownloadTaskIds.keys.any { url ->
-                    val task = candidateDownloadTasks[url]
-                    task == null || task.status == "等待中" || task.status == "下载中"
+                candidateDownloadTaskIds = retainedIds
+                candidateDownloadTasks = latestByCandidate
+
+                val hasActiveTask = latestByCandidate.values.any { task ->
+                    task.status == "等待中" || task.status == "下载中"
                 }
                 if (!hasActiveTask) break
                 delay(500)
@@ -987,21 +994,32 @@ private fun GlassActionButton(
         animationSpec = spring(dampingRatio = 0.56f, stiffness = 600f),
         label = "glass-button-press"
     )
+    val buttonSurface = remember(primary) {
+        if (primary) {
+            Brush.linearGradient(
+                listOf(Color(0xFF164DB8), Color(0xFF2876E2), Color(0xFF5367D8))
+            )
+        } else {
+            Brush.linearGradient(
+                listOf(Color(0xFFF5F9FF), Color(0xFFDCEAFF), Color(0xFFEAF1FF))
+            )
+        }
+    }
     val glassStyle = remember(primary) {
         GlassStyle.clear.then {
             backgroundColor(Color.Transparent)
             tint(
-                if (primary) Color(0xFFAED0FF).copy(alpha = 0.15f)
-                else Color.White.copy(alpha = 0.14f)
+                if (primary) Color(0xFF9EC5FF).copy(alpha = 0.24f)
+                else Color.White.copy(alpha = 0.30f)
             )
-            specularIntensity(0.72f)
-            ambientResponse(0.36f)
-            edgeSoftness(3.dp)
+            specularIntensity(0.88f)
+            ambientResponse(0.44f)
+            edgeSoftness(4.dp)
             shape(shape)
             chromaticAberrationStrength(0.075f)
             edgeShadow(Color.Transparent)
             edgeOutline(Color.Transparent, 0.dp)
-            rimHighlight(0.58f, 0.85.dp, 0.12f)
+            rimHighlight(0.78f, 1.05.dp, 0.18f)
             pressed {
                 lightingIntensity(0.92f)
                 refractionMultiplier(1.04f)
@@ -1022,8 +1040,9 @@ private fun GlassActionButton(
                 scaleX = pressScale
                 scaleY = pressScale
             }
-            .shadow(if (primary) 10.dp else 7.dp, shape, clip = false)
+            .shadow(if (primary) 12.dp else 8.dp, shape, clip = false)
             .clip(shape)
+            .background(buttonSurface, shape)
             .hazeGlass(
                 input = HazeInput.Sources(hazeState),
                 style = glassStyle,

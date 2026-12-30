@@ -125,6 +125,12 @@ class DownloadRepository(private val context: Context) {
 
     fun tasks(): List<Task> = getIds().asReversed().mapNotNull { id ->
         val stored = getStoredTask(id) ?: return@mapNotNull null
+        if (stored.status == STATUS_SUCCEEDED && !stored.localUri.isNullOrBlank() &&
+            !isSavedFileAvailable(stored.localUri)
+        ) {
+            removeTaskRecord(id)
+            return@mapNotNull null
+        }
         Task(
             id = stored.id,
             title = stored.title,
@@ -161,12 +167,24 @@ class DownloadRepository(private val context: Context) {
             .getOrDefault(0)
         if (deletedRows <= 0) return false
 
-        val remainingIds = getIds().filterNot { it == task.id }
+        removeTaskRecord(task.id)
+        return true
+    }
+
+
+    private fun isSavedFileAvailable(rawUri: String): Boolean {
+        val uri = runCatching { Uri.parse(rawUri) }.getOrNull() ?: return false
+        return runCatching {
+            appContext.contentResolver.openAssetFileDescriptor(uri, "r")?.use { true } ?: false
+        }.getOrDefault(false)
+    }
+
+    private fun removeTaskRecord(id: String) {
+        val remainingIds = getIds().filterNot { it == id }
         prefs.edit()
-            .remove(TASK_PREFIX + task.id)
+            .remove(TASK_PREFIX + id)
             .putString(KEY_IDS, JSONArray(remainingIds).toString())
             .apply()
-        return true
     }
 
     internal fun nextPendingTask(): StoredMediaTask? =
@@ -325,4 +343,16 @@ class DownloadRepository(private val context: Context) {
         private val IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp", "gif", "avif", "bmp")
         private val AUDIO_EXTENSIONS = setOf("mp3", "m4a", "aac", "ogg", "opus", "wav", "flac")
     }
+}
+
+/**
+ * Retains only candidate-to-task bindings that still have a repository record.
+ * This clears stale "completed" card states after a saved file is deleted.
+ */
+internal fun retainExistingCandidateTaskIds(
+    candidateTaskIds: Map<String, String>,
+    existingTasks: List<DownloadRepository.Task>
+): Map<String, String> {
+    val existingIds = existingTasks.asSequence().map { it.id }.toSet()
+    return candidateTaskIds.filterValues { taskId -> taskId in existingIds }
 }
