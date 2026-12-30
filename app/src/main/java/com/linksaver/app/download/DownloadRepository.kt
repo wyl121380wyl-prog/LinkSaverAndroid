@@ -171,6 +171,13 @@ class DownloadRepository(private val context: Context) {
         return true
     }
 
+    /** Removes a failed download's history record without touching any device files. */
+    fun deleteFailedTask(task: Task): Boolean {
+        if (!task.status.startsWith("失败")) return false
+        removeTaskRecord(task.id)
+        return true
+    }
+
 
     private fun isSavedFileAvailable(rawUri: String): Boolean {
         val uri = runCatching { Uri.parse(rawUri) }.getOrNull() ?: return false

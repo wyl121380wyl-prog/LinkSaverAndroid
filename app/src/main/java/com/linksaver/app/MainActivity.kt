@@ -986,7 +986,6 @@ private fun GlassBottomBar(
 
 @Composable
 private fun GlassActionButton(
-    hazeState: HazeState,
     text: String,
     symbol: String,
     primary: Boolean,
@@ -1003,38 +1002,14 @@ private fun GlassActionButton(
         animationSpec = spring(dampingRatio = 0.56f, stiffness = 600f),
         label = "glass-button-press"
     )
-    val glassStyle = remember(primary) {
-        GlassStyle.regular.then {
-            // One glass layer only: let Haze render the refraction and specular response.
-            // The tint is deliberately chromatic rather than grey/white.
-            backgroundColor(
-                if (primary) Color(0xFF245DB8).copy(alpha = 0.30f)
-                else Color(0xFF9FC5F5).copy(alpha = 0.13f)
-            )
-            tint(
-                if (primary) Color(0xFF79AEFF).copy(alpha = 0.24f)
-                else Color(0xFFBBD9FF).copy(alpha = 0.20f)
-            )
-            specularIntensity(0.92f)
-            ambientResponse(0.52f)
-            edgeSoftness(2.0.dp)
-            shape(shape)
-            chromaticAberrationStrength(0.10f)
-            edgeShadow(Color(0xFF173F82).copy(alpha = 0.15f))
-            edgeOutline(Color.White.copy(alpha = 0.64f), 0.8.dp)
-            rimHighlight(0.88f, 1.15.dp, 0.19f)
-            pressed {
-                lightingIntensity(1.0f)
-                refractionMultiplier(1.12f)
-                whitePointDelta(0.045f)
-                scale(0.98f)
-            }
-            interactionLightRadiusFraction(0.90f)
-            interactionPositionAnimationSpec(
-                spring(dampingRatio = 0.82f, stiffness = 330f)
-            )
-        }
+    // A deliberately saturated blue glass body: no Haze sampling from the banner,
+    // which previously washed the button into a low-contrast grey/white surface.
+    val colors = if (primary) {
+        listOf(Color(0xFF1748A5), Color(0xFF2469D5), Color(0xFF3C79E6))
+    } else {
+        listOf(Color(0xFF28558F), Color(0xFF356FAF), Color(0xFF4A83C2))
     }
+    val disabledColors = listOf(Color(0xFF526B91), Color(0xFF607DA6), Color(0xFF708CB2))
 
     Box(
         modifier = modifier
@@ -1042,13 +1017,24 @@ private fun GlassActionButton(
             .graphicsLayer {
                 scaleX = pressScale
                 scaleY = pressScale
+                alpha = if (enabled) 1f else 0.82f
             }
-            .shadow(if (primary) 10.dp else 6.dp, shape, clip = false)
+            .shadow(if (primary) 9.dp else 6.dp, shape, clip = false)
             .clip(shape)
-            .hazeGlass(
-                input = HazeInput.Sources(hazeState),
-                style = glassStyle,
-                interactionSource = interaction
+            .background(
+                Brush.linearGradient(if (enabled) colors else disabledColors),
+                shape
+            )
+            .border(
+                1.dp,
+                Brush.linearGradient(
+                    listOf(
+                        Color.White.copy(alpha = 0.62f),
+                        Color(0xFFB9D8FF).copy(alpha = 0.22f),
+                        Color.White.copy(alpha = 0.42f)
+                    )
+                ),
+                shape
             )
             .clickable(
                 interactionSource = interaction,
@@ -1056,23 +1042,38 @@ private fun GlassActionButton(
                 enabled = enabled,
                 onClick = onClick
             )
-            .padding(horizontal = 8.dp),
+            .padding(horizontal = 10.dp),
         contentAlignment = Alignment.Center
     ) {
+        // A restrained upper specular sheen gives the surface a glass finish
+        // without laying a second pale/opaque panel over the button.
+        Box(
+            Modifier
+                .matchParentSize()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            Color.White.copy(alpha = if (pressed) 0.20f else 0.15f),
+                            Color.White.copy(alpha = 0.035f),
+                            Color.Transparent
+                        )
+                    )
+                )
+        )
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
         ) {
             Text(
                 symbol,
-                color = if (primary) Color.White else Color(0xFF315A9E),
+                color = Color.White,
                 fontSize = 21.sp,
                 fontWeight = FontWeight.SemiBold
             )
             Spacer(Modifier.width(7.dp))
             Text(
                 text,
-                color = if (primary) Color.White else Color(0xFF24365B),
+                color = Color.White,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Bold
             )
@@ -1607,6 +1608,16 @@ private fun DownloadListScreen(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.End
+                                ) {
+                                    GlassFileActionButton(
+                                        label = "删除失败任务",
+                                        destructive = true,
+                                        onClick = { deleteError = null; deleteTarget = task }
+                                    )
+                                }
                             }
                             if (task.totalBytes > 0) {
                                 androidx.compose.material3.LinearProgressIndicator(progress = { task.progress / 100f }, modifier = Modifier.fillMaxWidth())
@@ -1637,14 +1648,30 @@ private fun DownloadListScreen(
     }
 
     deleteTarget?.let { task ->
+        val failedTask = task.status.startsWith("失败")
         AlertDialog(
             onDismissRequest = { deleteTarget = null },
-            title = { Text("删除本地文件？", color = Ink, fontWeight = FontWeight.Bold) },
+            title = {
+                Text(
+                    if (failedTask) "删除失败任务？" else "删除本地文件？",
+                    color = Ink,
+                    fontWeight = FontWeight.Bold
+                )
+            },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("将从设备存储中永久删除：", color = Muted)
+                    Text(
+                        if (failedTask) "将从下载记录中移除此失败任务，不会删除设备上的其他文件。"
+                        else "将从设备存储中永久删除：",
+                        color = Muted
+                    )
                     Text(task.title, color = Ink, fontWeight = FontWeight.SemiBold)
-                    Text("删除后无法通过 LinkSaver 恢复。", color = Muted, fontSize = 12.sp)
+                    Text(
+                        if (failedTask) "删除后该失败记录不会再显示。"
+                        else "删除后无法通过 LinkSaver 恢复。",
+                        color = Muted,
+                        fontSize = 12.sp
+                    )
                     deleteError?.let { Text(it, color = Color(0xFFB33A3A), fontSize = 12.sp) }
                 }
             },
@@ -1653,7 +1680,11 @@ private fun DownloadListScreen(
                     label = "确认删除",
                     destructive = true,
                     onClick = {
-                        val deleted = repository.deleteTask(task)
+                        val deleted = if (failedTask) {
+                            repository.deleteFailedTask(task)
+                        } else {
+                            repository.deleteTask(task)
+                        }
                         if (deleted) {
                             deleteTarget = null
                             onRefresh()
