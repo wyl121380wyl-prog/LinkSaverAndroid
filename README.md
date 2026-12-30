@@ -1,110 +1,175 @@
-# LinkSaver Android — HelloTik WebView integration
+# LinkSaver Android
 
-LinkSaver is an Android wrapper around HelloTik's own parsing page. The native app receives or accepts a shared URL, opens the matching HelloTik page inside the app, pre-fills the URL, and lets the user press HelloTik's real **解析视频** button. The page renders its own quality/image/audio options. When a direct media download is initiated, LinkSaver's built-in foreground download service handles the transfer.
+**LinkSaver** 是一款面向 Android 的媒体链接解析与下载工具。用户可以粘贴平台分享文案、直接粘贴链接，或通过 Android 系统分享菜单将内容发送给 LinkSaver；应用识别链接后，在应用内展示可获取的媒体资源，并提供下载任务管理。
 
-## What works in this source project
+<p align="center">
+  <a href="https://github.com/wyl121380wyl-prog/LinkSaverAndroid/releases/latest">
+    <img src="https://img.shields.io/github/v/release/wyl121380wyl-prog/LinkSaverAndroid?display_name=tag&sort=semver" alt="Latest release">
+  </a>
+  <a href="https://github.com/wyl121380wyl-prog/LinkSaverAndroid/actions/workflows/build-apk.yml">
+    <img src="https://github.com/wyl121380wyl-prog/LinkSaverAndroid/actions/workflows/build-apk.yml/badge.svg" alt="Build APK">
+  </a>
+  <img src="https://img.shields.io/badge/platform-Android%208.0%2B-3DDC84?logo=android&logoColor=white" alt="Android 8.0+">
+  <img src="https://img.shields.io/badge/version-1.5.5-3978F6" alt="Version 1.5.5">
+</p>
 
-- Android share-sheet integration (`ACTION_SEND` / `text/plain`) and manual paste of full share text.
-- URL recognition for Douyin, Xiaohongshu, Bilibili, Weibo and Kuaishou. Dedicated HelloTik page routes are currently used only for Douyin, Rednote and Kuaishou; Bilibili and Weibo fall back to HelloTik's general page.
-- An in-app, visible Android WebView loads the real HelloTik page. The share URL is prefilled where the page input is discoverable; the user performs the site's normal parse action.
-- After the user manually presses HelloTik's Parse button, LinkSaver observes the page's same-origin `/api/parse` fetch/XHR response and extracts HTTPS entries from the community-documented `videos`, `video_fullinfo` and `pics` result groups. The app does not issue that request itself, invent a ticket, simulate anti-bot tokens, or bypass verification.
-- Extracted direct media URLs are displayed in a native download panel. Requests use the HelloTik root page as Referer and the active WebView User-Agent. Cookies are sent only when they belong to the actual media host.
-- The embedded page's own download actions are also handed to Android `DownloadManager` where they expose a direct HTTPS URL. Browser-only `blob:` downloads are not yet supported.
-- Download history, progress, status and open-file action.
+<p align="center">
+  <a href="https://github.com/wyl121380wyl-prog/LinkSaverAndroid/releases/latest"><strong>下载最新 APK</strong></a>
+  ·
+  <a href="https://github.com/wyl121380wyl-prog/LinkSaverAndroid/releases">所有版本</a>
+  ·
+  <a href="https://github.com/wyl121380wyl-prog/LinkSaverAndroid/actions">构建记录</a>
+</p>
 
-## Important limitations (read before testing)
+---
 
-- Platform links are submitted to HelloTik for processing. Review its [privacy policy](https://www.hellotik.app/en/privacy) and terms before using the service; LinkSaver itself does not operate HelloTik's parser backend.
-- HelloTik's website and undocumented response/download behavior may change. The app embeds the real page instead of depending on a copied private API contract.
-- A community workflow review reports that HelloTik expects a user to click its visible parse button and that its parser response includes fields such as `videos`, `video_fullinfo` and `pics`. LinkSaver watches the response to the page's own request; this is community-documented behavior, not an official API specification. If HelloTik changes its endpoint or response schema, native extraction may stop working.
-- LinkSaver's built-in downloader handles direct HTTPS media downloads. If a page uses a browser-only `blob:` URL or another transfer mechanism that does not trigger WebView's DownloadListener, that particular download may still need a dedicated bridge.
-- Route availability varies by platform. Douyin, Rednote, Bilibili and Kuaishou have corresponding pages in the current app; Weibo currently falls back to HelloTik's general page. This has not been verified end-to-end on every platform.
-- HelloTik may reject expired/private links, rate-limit repeated parsing, or require a visible user action. LinkSaver does not bypass CAPTCHA, access controls or anti-bot challenges.
-- Download content only when platform terms and creator permissions allow it. LinkSaver does not erase creator attribution or claim every returned file is watermark-free.
-- The repository currently has no confirmed copy of HelloTik's official launcher icon asset. The launcher icon should not be presented as the site's official mark until that original asset is added.
+## 功能概览
 
-## Cloud APK build (no local Android Studio required)
+- **分享接收与粘贴识别**：支持 Android 分享菜单（文本分享）和应用内粘贴分享文案。
+- **平台链接识别**：识别抖音、小红书、哔哩哔哩、微博、快手链接。
+- **媒体资源展示**：解析成功后，在应用界面展示可用的视频、音频或图片资源；具体资源类型取决于平台内容和接口返回。
+- **下载任务管理**：提供下载队列、进度、状态、通知和下载记录。
+- **媒体文件管理**：下载完成后可打开文件；支持从记录中删除已保存文件，也支持单独清理失败任务记录。
+- **应用内版本更新**：检查 GitHub 最新正式版，下载 APK 后交由 Android 系统安装器安装。
+- **原生 Android 界面**：Jetpack Compose 构建，采用柔和渐变背景、玻璃质感顶栏与悬浮导航栏，并适配系统状态栏、手势区域和屏幕挖孔安全区。
 
-A ready-to-run GitHub Actions workflow is included at `.github/workflows/build-apk.yml`. It builds the debug APK on a GitHub-hosted runner using JDK 17, Android SDK 36, and Gradle 9.5.0, then publishes `LinkSaver-debug-apk` as a workflow artifact.
+## 平台支持说明
 
-## Build requirements
+平台入口可识别，不代表每个平台都采用相同的解析方式。当前代码中的实现区分如下：
 
-- Windows 11 (instructions below), macOS, or Linux
-- Android Studio
+| 平台 | 当前处理方式 | 说明 |
+| --- | --- | --- |
+| 抖音 | 原生解析 | 通过公开网页/详情数据尝试提取作品信息和媒体地址；不打开抖音访客页面，不伪造私有签名或绕过验证。 |
+| 哔哩哔哩 | 原生解析 | 使用公开视频与图文数据接口；仅提供接口实际返回且符合当前实现支持范围的资源。 |
+| 小红书 | 第三方网页解析流程 | 在应用内打开 HelloTik 对应页面，解析行为由该页面及其服务完成。 |
+| 快手 | 第三方网页解析流程 | 在应用内打开 HelloTik 对应页面，实际可用性取决于第三方服务。 |
+| 微博 | 第三方网页解析流程 | 当前通过第三方通用解析页面处理，未实现独立的微博原生解析器。 |
+
+**请注意：**平台页面、公开接口、短链跳转规则和第三方服务都可能变化。链接识别成功不等于一定能获取媒体文件；私密内容、已删除内容、登录/会员限制、地区限制、频率限制或平台验证都可能导致解析失败。项目不会承诺所有链接、所有清晰度或所有媒体类型始终可用。
+
+## 使用方法
+
+1. 从抖音、小红书、哔哩哔哩、微博或快手复制分享内容。
+2. 打开 LinkSaver 粘贴分享文案，或在原平台使用系统分享菜单选择 LinkSaver。
+3. 点击「识别并解析」。
+4. 对于当前支持原生解析的平台，等待资源结果显示在首页；对于通过第三方网页处理的平台，按页面提示完成解析。
+5. 在结果区域选择视频、音频或图片资源并开始下载。
+6. 在「下载」页面查看任务进度与状态，在「媒体库」查看已保存的媒体。
+
+如果平台分享文案包含额外说明文字，建议优先使用平台自带的「复制链接」功能，或确认文本中包含有效的 HTTPS 链接。
+
+## 下载与安装
+
+### 直接下载 APK
+
+前往 [GitHub Releases](https://github.com/wyl121380wyl-prog/LinkSaverAndroid/releases/latest)，下载最新版本中的 `app-release.apk`，在 Android 设备上打开安装。
+
+Android 8.0 及以上版本可能需要在系统设置中允许当前安装来源安装未知应用。APK 安装由 Android 系统安装器处理，用户需要自行确认。
+
+### 应用内更新
+
+LinkSaver 会检查 GitHub 最新正式版。发现新版本后，可在应用内下载更新包；下载完成后由系统安装器接管安装。是否允许安装未知来源应用由 Android 系统设置控制。
+
+## 技术栈
+
+| 模块 | 技术 |
+| --- | --- |
+| 应用界面 | Kotlin、Jetpack Compose、Material 3 |
+| 玻璃效果 | Haze / Haze Glass |
+| 网络与页面 | Kotlin 协程、HTTP(S)、Android WebView |
+| 原生解析 | 抖音公开详情数据解析、哔哩哔哩公开数据解析 |
+| 下载 | Android 前台服务、任务队列、MediaStore |
+| 更新 | GitHub Releases API、Android DownloadManager、系统 APK 安装器 |
+| 构建 | Android Gradle Plugin、Gradle、GitHub Actions |
+
+## 构建环境
+
+当前仓库使用以下构建配置（以项目 Gradle 文件和 GitHub Actions 工作流为准）：
+
 - JDK 17
-- Android SDK Platform 37.0 and Build Tools 36.0.0 installed in SDK Manager
-- Internet access on first build to download Gradle and AndroidX dependencies
-
-Pinned build stack:
-
 - Android Gradle Plugin 9.3.1
 - Gradle 9.5.0
 - Kotlin 2.4.21
-- Compose BOM 2026.09.00
-- AndroidX WebKit 1.17.1
-- Activity Compose 1.13.0
-- `minSdk 26`, `targetSdk 36`
+- Android SDK Platform 37
+- Android Build Tools 36.0.0
+- `minSdk 26`（Android 8.0）
+- `targetSdk 36`
 
-AGP 8.12 is compatible with API 36 and requires JDK 17 / Gradle 9.5.0. AndroidX WebKit feature availability also depends on the installed Android System WebView provider; the resolver has a page-snapshot fallback if document-start scripting or WebMessageListener is not available.
+### 使用 GitHub Actions 云构建
 
-## Windows 11 setup
+无需在本地安装 Android Studio：
 
-1. Extract the project folder to a normal path such as `D:\LinkSaverAndroidNative`.
-2. Run `prepare-project.bat` once. It downloads Gradle 9.5.0 if it is not already cached and generates the standard Gradle Wrapper files.
-3. Open the extracted project folder (the folder containing `settings.gradle.kts`) in Android Studio.
-4. Set Gradle JDK to JDK 17 if prompted.
-5. In SDK Manager, install Android SDK Platform 37.0 and the matching Build Tools.
-6. Wait for Gradle Sync.
-7. Connect an Android phone with USB debugging enabled, or start an emulator, then press **Run**.
-8. To build a debug APK, run `build-apk.bat`. The APK is written to `app\build\outputs\apk\debug\app-debug.apk`.
+1. 打开仓库的 [Actions](https://github.com/wyl121380wyl-prog/LinkSaverAndroid/actions) 页面。
+2. 选择 **Build LinkSaver APK** 工作流。
+3. 点击 **Run workflow**，等待任务完成。
+4. 在成功的工作流运行记录底部下载 `LinkSaver-debug-apk` 构建产物。
 
-## How to use on Android
+正式签名 APK 由 **Publish signed LinkSaver APK** 工作流构建并发布到 GitHub Releases。签名密钥通过仓库 Actions Secrets 提供，不应提交到代码仓库。
 
-1. Copy a share link in Douyin or another supported platform, or share the text to LinkSaver.
-2. Tap **识别并解析**. LinkSaver opens the matching HelloTik page in an in-app WebView and attempts to fill the link automatically.
-3. Press HelloTik's own **解析视频** button. If the field is not filled, paste the link into the page manually.
-4. Wait for HelloTik to show its actual result and select the quality/audio/image option it offers.
-5. Tap that page's download action. Direct HTTPS files are handed to LinkSaver's built-in download engine and appear in LinkSaver's **下载** tab.
+### 本地构建
 
-## Current validation status
+1. 安装 JDK 17、Android SDK Platform 37 和 Build Tools 36.0.0。
+2. 使用 Android Studio 打开仓库根目录（其中包含 `settings.gradle.kts`）。
+3. 等待 Gradle Sync 完成。
+4. 在项目根目录执行：
 
-- Android Gradle unit tests and APK assembly run in GitHub Actions.
-- Unit tests cover URL/share-text handling, candidate ranking, and the dedicated Douyin parser's playback-address extraction, bitrate ranking, work metadata, public audio-track handling, watermark metadata, and segmented-stream rejection.
-- Android WebView capture and DownloadManager behavior still require real-device validation. A successful build does not prove that every current platform page returns media data or that a selected file is visually watermark-free.
+```bash
+gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
+```
 
+Debug APK 输出位置：
 
-## GitHub Releases update
+```text
+app/build/outputs/apk/debug/app-debug.apk
+```
 
-Version 1.3.2 checks the repository's latest stable GitHub Release when the app starts and provides a manual check in Settings. When a newer release is found, LinkSaver offers to download its APK through Android DownloadManager. Installation is always handed to Android's package installer and requires the user's confirmation. On Android 8.0 and later, the user may first need to allow LinkSaver to install unknown apps in system settings.
+Release 构建需要配置与 GitHub Actions 相同的签名参数。不要将 keystore、密码或签名密钥写入源码、提交到 Git，或放入公开的配置文件。
 
+## 项目结构
 
-## 1.3.3 changes
+```text
+LinkSaverAndroid/
+├── app/
+│   └── src/
+│       ├── main/
+│       │   ├── java/com/linksaver/app/
+│       │   │   ├── domain/       # 链接识别、媒体候选与领域模型
+│       │   │   ├── parser/       # 平台解析逻辑及网页解析承载页
+│       │   │   ├── download/     # 下载服务、队列与任务记录
+│       │   │   ├── update/       # GitHub Release 更新检查
+│       │   │   └── MainActivity.kt
+│       │   └── res/              # 图标、主题及界面资源
+│       └── test/                 # 单元测试
+├── .github/workflows/            # Debug 构建、签名发布与提交历史清理
+├── build.gradle.kts
+└── settings.gradle.kts
+```
 
-- Replaced Android DownloadManager media transfers with LinkSaver's own foreground download service, task queue, persistent progress, and notification.
-- On Android 10 and later, video, image, and audio files are published to the matching MediaStore collection under a LinkSaver folder. On older Android versions, files are stored in LinkSaver's app-specific Download folder.
-- Kept Android's system package installer for app updates; system confirmation is required for installing APK updates.
-- Refreshed the adaptive launcher icon and increased input/placeholder/button text contrast.
+## 测试与已知限制
 
+- GitHub Actions 会运行单元测试并执行 APK 构建。
+- 当前单元测试覆盖链接/分享文案处理、候选资源排序，以及抖音解析器的部分媒体地址提取、清晰度排序和资源元数据处理。
+- 自动化构建成功只代表对应构建与测试步骤通过，不等于所有平台链接都已完成真机端到端验证。
+- WebView 页面行为、第三方解析服务可用性、部分设备上的后台下载与安装流程仍可能受系统版本、厂商策略和网络环境影响。
+- 浏览器专用的 `blob:` 地址、分段流或平台未公开提供的媒体资源不保证能够作为普通文件下载。
+- 解析结果的清晰度、音视频组合方式、封面和图片数量由平台接口或第三方页面实际返回决定。
 
-## 1.3.4 changes
+## 隐私与合规
 
-- Adopted a blue-to-violet LN link/download identity generated for LinkSaver; removed the previous whale mark.
-- Added a frosted-glass header, floating navigation bar, and glass-style paste/parse actions.
-- Added native Bilibili video parsing through public view/playurl endpoints with WBI signing, plus image extraction for Bilibili opus/dynamic posts.
-- Bilibili video output uses a single-file MP4 URL when the public endpoint provides one. Only API-exposed qualities are offered; login/会员-only or multi-segment streams are not bypassed or misrepresented as complete files.
+- 原生解析流程会访问对应平台的公开 HTTPS 页面或数据接口。
+- 使用第三方网页解析流程时，分享链接会提交给对应第三方服务处理。请先阅读该服务的隐私政策和使用条款，例如 [HelloTik 隐私政策](https://www.hellotik.app/en/privacy)。
+- LinkSaver 不承诺绕过登录、会员、验证码、访问控制、反爬验证或平台的其他限制。
+- 请遵守各平台服务条款、当地法律法规及内容创作者的授权要求。仅下载和使用你有权访问、保存或使用的内容；不要将本项目用于侵犯版权、隐私或其他合法权益的行为。
 
+## 版本信息
 
-## 1.3.5 visual update
+- 当前源码版本：**1.5.5**
+- Android 应用 ID：`com.linksaver.app`
+- 最低 Android 版本：**Android 8.0（API 26）**
+- 最新正式版与更新记录： [GitHub Releases](https://github.com/wyl121380wyl-prog/LinkSaverAndroid/releases)
 
-- Replaced the decorative translucent top bar and bottom dock with Haze Glass 2.2.0 surfaces. The floating glass samples the app's scrolling content and applies refraction, depth blur, rim lighting, specular highlights, and a regular material tuned for readable controls.
-- Added a spring-driven sliding selection lens, icon lift/scale/tint transitions, and animated cross-fades/slides between the four main sections.
-- Enabled edge-to-edge layout with Android safe-drawing and display-cutout insets for the camera cutout, status bar, navigation gesture area, and horizontal safe areas.
-- Constrained content and navigation width on large screens, and added bottom scroll clearance for the floating dock.
-- Kept a portable Haze source fallback instead of requiring the Android 17 experimental native Backdrop path. The actual amount of hardware blur/refraction depends on Android version and device capability.
+---
 
-
-## 1.3.5 build toolchain note
-
-- Haze Glass 2.2.0 requires Android API 37 metadata. The build toolchain is therefore upgraded to AGP 9.3.1, Gradle 9.5.0, Kotlin 2.4.21, and compileSdk 37.
-- This is a build-time SDK upgrade only. The app keeps minSdk 26 and targetSdk 36, so existing supported Android 8+ devices remain eligible for installation and Android 16 behavior is not opted into by this change.
-- GitHub Actions installs Android SDK Platform 37 and Build Tools 36.0.0.
+<p align="center">
+  LinkSaver Android · 分享链接，管理媒体下载
+</p>
