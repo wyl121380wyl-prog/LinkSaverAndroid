@@ -358,11 +358,8 @@ object DouyinNativeParser {
         if (!matchingWork) return false
 
         val normalized = root.toString()
-        val metadata = DouyinMediaExtractor.metadataFromPayload(normalized, expectedId)
-        val candidates = DouyinMediaExtractor.fromPayload(
-            normalized,
-            expectedAwemeId = expectedId
-        )
+        val metadata = DouyinMediaExtractor.metadataFromPayload(normalized)
+        val candidates = DouyinMediaExtractor.fromPayload(normalized)
         return metadata != null || candidates.isNotEmpty()
     }
 
