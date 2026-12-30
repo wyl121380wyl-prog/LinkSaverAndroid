@@ -274,11 +274,7 @@ object DouyinNativeParser {
                     maxBodyBytes = MAX_DETAIL_BODY_BYTES
                 )
                 if (response.status !in 200..299) {
-                    val hint = verificationHint(response.body)
-                    failures += "${attempt.label}=HTTP${response.status}${hint}"
-                    // Treat rate-limit / risk-control responses as terminal for this
-                    // request context; do not fan out across more detail endpoints.
-                    if (response.status == 403 || response.status == 429) break
+                    failures += "${attempt.label}=HTTP${response.status}${verificationHint(response.body)}"
                     continue
                 }
                 val payload = response.body.takeIf { isValidDetailPayload(it, awemeId) }
