@@ -234,7 +234,7 @@ object DouyinMediaExtractor {
             when (node) {
                 is String -> {
                     val uri = runCatching { java.net.URI(node) }.getOrNull()
-                    if (uri?.scheme.equals("https", ignoreCase = true) && !uri.host.isNullOrBlank()) {
+                    if (uri != null && uri.scheme.equals("https", ignoreCase = true) && !uri.host.isNullOrBlank()) {
                         result += node
                     }
                 }
