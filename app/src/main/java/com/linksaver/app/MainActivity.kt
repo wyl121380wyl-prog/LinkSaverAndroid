@@ -986,6 +986,7 @@ private fun GlassBottomBar(
 
 @Composable
 private fun GlassActionButton(
+    hazeState: HazeState,
     text: String,
     symbol: String,
     primary: Boolean,
@@ -1002,14 +1003,34 @@ private fun GlassActionButton(
         animationSpec = spring(dampingRatio = 0.56f, stiffness = 600f),
         label = "glass-button-press"
     )
-    // A deliberately saturated blue glass body: no Haze sampling from the banner,
-    // which previously washed the button into a low-contrast grey/white surface.
-    val colors = if (primary) {
-        listOf(Color(0xFF1748A5), Color(0xFF2469D5), Color(0xFF3C79E6))
-    } else {
-        listOf(Color(0xFF28558F), Color(0xFF356FAF), Color(0xFF4A83C2))
+    val buttonSurface = if (primary) Color(0xFF6FA6F4).copy(alpha = 0.22f) else Color.White.copy(alpha = 0.16f)
+    val glassStyle = remember(primary) {
+        GlassStyle.regular.then {
+            backgroundColor(Color.White.copy(alpha = 0.055f))
+            tint(
+                if (primary) Color(0xFF8AB8FF).copy(alpha = 0.22f)
+                else Color(0xFFEAF3FF).copy(alpha = 0.18f)
+            )
+            specularIntensity(0.90f)
+            ambientResponse(0.48f)
+            edgeSoftness(2.4.dp)
+            shape(shape)
+            chromaticAberrationStrength(0.085f)
+            edgeShadow(Color(0xFF173F82).copy(alpha = 0.12f))
+            edgeOutline(Color.White.copy(alpha = 0.58f), 0.8.dp)
+            rimHighlight(0.82f, 1.1.dp, 0.16f)
+            pressed {
+                lightingIntensity(1.0f)
+                refractionMultiplier(1.10f)
+                whitePointDelta(0.05f)
+                scale(0.98f)
+            }
+            interactionLightRadiusFraction(0.90f)
+            interactionPositionAnimationSpec(
+                spring(dampingRatio = 0.82f, stiffness = 330f)
+            )
+        }
     }
-    val disabledColors = listOf(Color(0xFF526B91), Color(0xFF607DA6), Color(0xFF708CB2))
 
     Box(
         modifier = modifier
@@ -1017,24 +1038,14 @@ private fun GlassActionButton(
             .graphicsLayer {
                 scaleX = pressScale
                 scaleY = pressScale
-                alpha = if (enabled) 1f else 0.82f
             }
-            .shadow(if (primary) 9.dp else 6.dp, shape, clip = false)
+            .shadow(if (primary) 12.dp else 8.dp, shape, clip = false)
             .clip(shape)
-            .background(
-                Brush.linearGradient(if (enabled) colors else disabledColors),
-                shape
-            )
-            .border(
-                1.dp,
-                Brush.linearGradient(
-                    listOf(
-                        Color.White.copy(alpha = 0.62f),
-                        Color(0xFFB9D8FF).copy(alpha = 0.22f),
-                        Color.White.copy(alpha = 0.42f)
-                    )
-                ),
-                shape
+            .background(buttonSurface, shape)
+            .hazeGlass(
+                input = HazeInput.Sources(hazeState),
+                style = glassStyle,
+                interactionSource = interaction
             )
             .clickable(
                 interactionSource = interaction,
@@ -1042,19 +1053,61 @@ private fun GlassActionButton(
                 enabled = enabled,
                 onClick = onClick
             )
-            .padding(horizontal = 10.dp),
+            .padding(horizontal = 8.dp),
         contentAlignment = Alignment.Center
     ) {
-        // A restrained upper specular sheen gives the surface a glass finish
-        // without laying a second pale/opaque panel over the button.
+        // Glossy top-to-bottom reflection, a soft moving-light patch and a bright glass rim
+        // make the liquid-glass treatment visible even on a pale/flat backdrop.
         Box(
             Modifier
                 .matchParentSize()
                 .background(
                     Brush.verticalGradient(
                         listOf(
-                            Color.White.copy(alpha = if (pressed) 0.20f else 0.15f),
-                            Color.White.copy(alpha = 0.035f),
+                            Color.White.copy(alpha = if (primary) 0.30f else 0.36f),
+                            Color.White.copy(alpha = 0.09f),
+                            Color.Transparent,
+                            Color(0xFF163B7B).copy(alpha = if (primary) 0.09f else 0.025f)
+                        )
+                    )
+                )
+        )
+        Box(
+            Modifier
+                .align(Alignment.TopStart)
+                .offset(x = (-18).dp, y = (-28).dp)
+                .size(132.dp, 72.dp)
+                .blur(19.dp)
+                .background(Color.White.copy(alpha = if (primary) 0.22f else 0.28f), RoundedCornerShape(50))
+        )
+        Box(
+            Modifier
+                .matchParentSize()
+                .padding(1.dp)
+                .border(
+                    1.dp,
+                    Brush.linearGradient(
+                        listOf(
+                            Color.White.copy(alpha = 0.92f),
+                            Color.White.copy(alpha = 0.34f),
+                            Color(0xFFB5D6FF).copy(alpha = 0.68f),
+                            Color.White.copy(alpha = 0.76f)
+                        )
+                    ),
+                    shape
+                )
+        )
+        Box(
+            Modifier
+                .fillMaxWidth(0.72f)
+                .height(1.3.dp)
+                .align(Alignment.TopCenter)
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(
+                            Color.Transparent,
+                            Color.White.copy(alpha = 0.96f),
+                            Color.White.copy(alpha = 0.62f),
                             Color.Transparent
                         )
                     )
@@ -1066,17 +1119,107 @@ private fun GlassActionButton(
         ) {
             Text(
                 symbol,
-                color = Color.White,
+                color = if (primary) Color.White else Color(0xFF315A9E),
                 fontSize = 21.sp,
                 fontWeight = FontWeight.SemiBold
             )
             Spacer(Modifier.width(7.dp))
             Text(
                 text,
-                color = Color.White,
+                color = if (primary) Color.White else Color(0xFF24365B),
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Bold
             )
+        }
+    }
+}
+
+
+@Composable
+private fun DownloadGlassActionButton(
+    hazeState: HazeState,
+    text: String,
+    symbol: String,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    height: Dp = 50.dp,
+    onClick: () -> Unit
+) {
+    val shape = RoundedCornerShape(18.dp)
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed) 0.975f else 1f,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = 520f),
+        label = "download-glass-press"
+    )
+    val glassStyle = remember {
+        GlassStyle.regular.then {
+            backgroundColor(Color(0xFF1D5EBB).copy(alpha = 0.30f))
+            tint(Color(0xFF76AEFF).copy(alpha = 0.24f))
+            specularIntensity(0.72f)
+            ambientResponse(0.42f)
+            edgeSoftness(1.8.dp)
+            shape(shape)
+            chromaticAberrationStrength(0.035f)
+            edgeShadow(Color(0xFF174A91).copy(alpha = 0.20f))
+            edgeOutline(Color.White.copy(alpha = 0.66f), 0.9.dp)
+            rimHighlight(0.62f, 0.9.dp, 0.12f)
+            pressed {
+                lightingIntensity(0.9f)
+                refractionMultiplier(1.06f)
+                scale(0.985f)
+            }
+            interactionLightRadiusFraction(0.82f)
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .height(height)
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+                alpha = if (enabled) 1f else 0.62f
+            }
+            .shadow(7.dp, shape, clip = false)
+            .clip(shape)
+            .background(Color(0xFF285FAD).copy(alpha = 0.24f), shape)
+            .hazeGlass(
+                input = HazeInput.Sources(hazeState),
+                style = glassStyle,
+                interactionSource = interaction
+            )
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                enabled = enabled,
+                onClick = onClick
+            )
+            .padding(horizontal = 12.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        // One continuous specular reflection follows the same rounded glass surface.
+        Box(
+            Modifier
+                .matchParentSize()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            Color.White.copy(alpha = if (pressed) 0.22f else 0.17f),
+                            Color.White.copy(alpha = 0.045f),
+                            Color.Transparent
+                        )
+                    )
+                )
+        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Text(symbol, color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.width(7.dp))
+            Text(text, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
         }
     }
 }
@@ -1184,6 +1327,7 @@ private fun HomeScreen(
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                         GlassActionButton(
+                            hazeState = actionHazeState,
                             text = "粘贴链接",
                             symbol = "↧",
                             primary = false,
@@ -1192,6 +1336,7 @@ private fun HomeScreen(
                             onClick = onPaste
                         )
                         GlassActionButton(
+                            hazeState = actionHazeState,
                             text = if (isParsing) "解析中…" else "识别并解析",
                             symbol = "⌕",
                             primary = true,
@@ -1448,7 +1593,8 @@ private fun CandidateCard(
                 Text(downloadTask?.status.orEmpty(), color = Color(0xFFB33A3A), fontSize = 11.sp)
             }
 
-            GlassActionButton(
+            DownloadGlassActionButton(
+                hazeState = hazeState,
                 text = buttonText,
                 symbol = buttonSymbol,
                 primary = !completed,
