@@ -107,6 +107,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.unit.sp
@@ -238,6 +239,8 @@ private fun LinkSaverApp(sharedText: String) {
     var resultDurationMs by rememberSaveable { mutableStateOf(-1L) }
     var activeTab by rememberSaveable { mutableStateOf(0) }
     var tasks by remember { mutableStateOf(downloads.tasks()) }
+    var candidateDownloadTaskIds by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var candidateDownloadTasks by remember { mutableStateOf<Map<String, DownloadRepository.Task>>(emptyMap()) }
     var isParsing by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
@@ -362,6 +365,25 @@ private fun LinkSaverApp(sharedText: String) {
         }
     }
 
+    // Mirror the real background-worker state into result cards while they are visible.
+    LaunchedEffect(activeTab, candidateDownloadTaskIds) {
+        if (activeTab == 0 && candidateDownloadTaskIds.isNotEmpty()) {
+            while (true) {
+                val latestTasks = withContext(Dispatchers.IO) { downloads.tasks() }
+                tasks = latestTasks
+                val latestByCandidate = candidateDownloadTaskIds.mapNotNull { (url, taskId) ->
+                    latestTasks.firstOrNull { task -> task.id == taskId }?.let { task -> url to task }
+                }.toMap()
+                candidateDownloadTasks = candidateDownloadTasks + latestByCandidate
+                val hasActiveTask = candidateDownloadTaskIds.keys.any { url ->
+                    val task = candidateDownloadTasks[url]
+                    task == null || task.status == "等待中" || task.status == "下载中"
+                }
+                if (!hasActiveTask) break
+                delay(500)
+            }
+        }
+    }
 
 
     Box(Modifier.fillMaxSize()) {
@@ -396,6 +418,8 @@ private fun LinkSaverApp(sharedText: String) {
                     ) { targetTab ->
                         when (targetTab) {
                 0 -> HomeScreen(
+                    rootHazeState = hazeState,
+                    downloadTasks = candidateDownloadTasks,
                     input = input,
                     onInput = { input = it },
                     status = status,
@@ -490,6 +514,7 @@ private fun LinkSaverApp(sharedText: String) {
                             }
                         }
                     },
+
                     onDownload = { candidate ->
                         val requestUserAgent = if (
                             candidate.sourceField.startsWith("douyin.", ignoreCase = true)
@@ -501,16 +526,31 @@ private fun LinkSaverApp(sharedText: String) {
                                 userAgentOverride = requestUserAgent
                             )
                         }
-                            .onSuccess {
+                            .onSuccess { taskId ->
                                 val folder = when (candidate.kind) {
                                     MediaKind.IMAGE -> "Pictures"
                                     MediaKind.AUDIO -> "Music"
                                     else -> "Movies"
                                 }
-                                status = "已加入下载队列：$folder/LinkSaver。可在「下载」页查看进度。"
+                                candidateDownloadTaskIds =
+                                    candidateDownloadTaskIds + (candidate.url to taskId)
                                 tasks = downloads.tasks()
+                                val initialTask = tasks.firstOrNull { it.id == taskId }
+                                    ?: DownloadRepository.Task(
+                                        id = taskId,
+                                        title = candidate.fileExtension,
+                                        status = "等待中",
+                                        progress = 0,
+                                        downloadedBytes = 0L,
+                                        totalBytes = 0L,
+                                        mimeType = candidate.mimeType,
+                                        localUri = null
+                                    )
+                                candidateDownloadTasks =
+                                    candidateDownloadTasks + (candidate.url to initialTask)
+                                status = "下载任务已加入队列：$folder/LinkSaver。当前卡片会显示实时进度，也可在「下载」页查看全部任务。"
                             }
-                            .onFailure { status = "下载任务创建失败：${it.message}" }
+                            .onFailure { status = "下载任务创建失败：" + (it.message ?: "未知错误") }
                     }
                 )
                 1 -> DownloadListScreen("下载任务", tasks, downloads, onRefresh = { tasks = downloads.tasks() })
@@ -936,6 +976,7 @@ private fun GlassActionButton(
     primary: Boolean,
     enabled: Boolean,
     modifier: Modifier = Modifier,
+    height: Dp = 56.dp,
     onClick: () -> Unit
 ) {
     val shape = RoundedCornerShape(19.dp)
@@ -976,7 +1017,7 @@ private fun GlassActionButton(
 
     Box(
         modifier = modifier
-            .height(56.dp)
+            .height(height)
             .graphicsLayer {
                 scaleX = pressScale
                 scaleY = pressScale
@@ -1037,6 +1078,8 @@ private fun GlassActionButton(
 
 @Composable
 private fun HomeScreen(
+    rootHazeState: HazeState,
+    downloadTasks: Map<String, DownloadRepository.Task>,
     input: String,
     onInput: (String) -> Unit,
     status: String,
@@ -1164,43 +1207,14 @@ private fun HomeScreen(
                     Text("当前状态", fontWeight = FontWeight.Bold, color = Ink)
                     Text(status, color = Muted, fontSize = 12.sp)
                     if (candidates.isNotEmpty() && !isParsing) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(Color(0xFFEAF2FF))
-                                .clickable {
-                                    resultScrollScope.launch {
-                                        listState.animateScrollToItem(3)
-                                    }
+                        ParseResultNotice(
+                            resourceCount = candidates.size,
+                            onClick = {
+                                resultScrollScope.launch {
+                                    listState.animateScrollToItem(3)
                                 }
-                                .padding(horizontal = 13.dp, vertical = 11.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                Text(
-                                    "解析已完成 · 找到 ${candidates.size} 项资源",
-                                    color = Color(0xFF2456B4),
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 12.sp
-                                )
-                                Text(
-                                    "向下滑动查看，或点击这里直接跳转",
-                                    color = Color(0xFF526B96),
-                                    fontSize = 11.sp
-                                )
                             }
-                            Text(
-                                "查看结果 ↓",
-                                color = Color(0xFF2456B4),
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 11.sp
-                            )
-                        }
+                        )
                     }
                 }
             }
@@ -1276,7 +1290,13 @@ private fun HomeScreen(
                         candidate == smallestVideo && videoItems.size > 1 -> "省流 / 小体积"
                         else -> "可选画质"
                     }
-                    CandidateCard(candidate = candidate, qualityLabel = label, onDownload = { onDownload(candidate) })
+                    CandidateCard(
+                        candidate = candidate,
+                        qualityLabel = label,
+                        hazeState = rootHazeState,
+                        downloadTask = downloadTasks[candidate.url],
+                        onDownload = { onDownload(candidate) }
+                    )
                 }
                 if (videoItems.size > 1) {
                     item {
@@ -1292,14 +1312,26 @@ private fun HomeScreen(
             if (audioItems.isNotEmpty()) {
                 item { Text("音频", color = Ink, fontWeight = FontWeight.Bold) }
                 items(audioItems, key = { "audio_${it.url}" }) { candidate ->
-                    CandidateCard(candidate = candidate, qualityLabel = "作品公开音轨", onDownload = { onDownload(candidate) })
+                    CandidateCard(
+                        candidate = candidate,
+                        qualityLabel = "作品公开音轨",
+                        hazeState = rootHazeState,
+                        downloadTask = downloadTasks[candidate.url],
+                        onDownload = { onDownload(candidate) }
+                    )
                 }
             }
 
             if (imageItems.isNotEmpty()) {
                 item { Text("图片 / 封面", color = Ink, fontWeight = FontWeight.Bold) }
                 items(imageItems, key = { "image_${it.url}" }) { candidate ->
-                    CandidateCard(candidate = candidate, qualityLabel = "图片资源", onDownload = { onDownload(candidate) })
+                    CandidateCard(
+                        candidate = candidate,
+                        qualityLabel = "图片资源",
+                        hazeState = rootHazeState,
+                        downloadTask = downloadTasks[candidate.url],
+                        onDownload = { onDownload(candidate) }
+                    )
                 }
             }
         }
@@ -1317,6 +1349,8 @@ private fun HomeScreen(
 private fun CandidateCard(
     candidate: MediaCandidate,
     qualityLabel: String,
+    hazeState: HazeState,
+    downloadTask: DownloadRepository.Task?,
     onDownload: () -> Unit
 ) {
     val markedWatermark = candidate.watermark == WatermarkStatus.PLATFORM_MARKED_WATERMARKED
@@ -1332,11 +1366,36 @@ private fun CandidateCard(
         MediaKind.IMAGE -> "下载图片"
         MediaKind.UNKNOWN -> "下载"
     }
+    val queued = downloadTask?.status == "等待中"
+    val running = downloadTask?.status == "下载中"
+    val completed = downloadTask?.status == "已完成"
+    val failed = downloadTask?.status?.startsWith("失败") == true
+    val buttonText = when {
+        queued -> "等待开始…"
+        running -> "正在下载 · ${downloadTask?.progress ?: 0}%"
+        completed -> "下载完成"
+        failed -> "重新下载"
+        else -> actionLabel
+    }
+    val buttonSymbol = when {
+        completed -> "✓"
+        failed -> "↻"
+        else -> "↓"
+    }
+
     Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(16.dp)) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
                 Text("$typeLabel · $qualityLabel", color = Ink, fontWeight = FontWeight.Bold)
-                Text(if (candidate.kind == MediaKind.VIDEO) candidate.resolutionLabel else candidate.fileExtension.uppercase(), color = Forest, fontWeight = FontWeight.Bold)
+                Text(
+                    if (candidate.kind == MediaKind.VIDEO) candidate.resolutionLabel else candidate.fileExtension.uppercase(),
+                    color = Forest,
+                    fontWeight = FontWeight.Bold
+                )
             }
             Text(candidate.detailLabel, color = Muted, fontSize = 11.sp)
             if (candidate.hasAudio == false && candidate.kind == MediaKind.VIDEO) {
@@ -1345,14 +1404,114 @@ private fun CandidateCard(
             if (markedWatermark) {
                 Text("平台数据标记此资源可能带水印；仍可下载。此标记只作提示，不影响下载入口。", color = Color(0xFFB45A32), fontSize = 11.sp)
             }
-            Button(onClick = onDownload, modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(7.dp)
-                ) {
-                    IconSprite(5, modifier = Modifier.size(25.dp))
-                    Text(actionLabel)
+
+            if (queued || running) {
+                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            if (queued) "已加入下载队列，正在等待任务启动" else "下载进行中",
+                            color = Color(0xFF2D62C7),
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 11.sp
+                        )
+                        if (running && (downloadTask?.totalBytes ?: 0L) > 0L) {
+                            Text("${downloadTask?.progress ?: 0}%", color = Color(0xFF2D62C7), fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                        }
+                    }
+                    if (running && (downloadTask?.totalBytes ?: 0L) > 0L) {
+                        androidx.compose.material3.LinearProgressIndicator(
+                            progress = { ((downloadTask?.progress ?: 0) / 100f).coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Text(
+                            "${formatBytes(downloadTask?.downloadedBytes ?: 0L)} / ${formatBytes(downloadTask?.totalBytes ?: 0L)}",
+                            color = Muted,
+                            fontSize = 10.sp
+                        )
+                    } else {
+                        androidx.compose.material3.LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    }
                 }
+            } else if (completed) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    IconSprite(15, modifier = Modifier.size(17.dp))
+                    Text("已保存到设备，可在「媒体库」查看", color = Color(0xFF268765), fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                }
+            } else if (failed) {
+                Text(downloadTask?.status.orEmpty(), color = Color(0xFFB33A3A), fontSize = 11.sp)
+            }
+
+            GlassActionButton(
+                hazeState = hazeState,
+                text = buttonText,
+                symbol = buttonSymbol,
+                primary = !completed,
+                enabled = !queued && !running && !completed,
+                modifier = Modifier.fillMaxWidth(),
+                height = 50.dp,
+                onClick = onDownload
+            )
+        }
+    }
+}
+
+@Composable
+private fun ParseResultNotice(
+    resourceCount: Int,
+    onClick: () -> Unit
+) {
+    val transition = rememberInfiniteTransition(label = "parse-result-notice")
+    val arrowOffset by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = -5f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(560, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "parse-result-arrow"
+    )
+    val glowAlpha by transition.animateFloat(
+        initialValue = 0.12f,
+        targetValue = 0.30f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(900, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "parse-result-glow"
+    )
+    val shape = RoundedCornerShape(18.dp)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(Brush.linearGradient(listOf(Color(0xFF244DB8), Color(0xFF347FE7), Color(0xFF5A70E9))))
+            .clickable(onClick = onClick)
+            .padding(14.dp)
+    ) {
+        Box(
+            Modifier
+                .matchParentSize()
+                .background(Color.White.copy(alpha = glowAlpha), RoundedCornerShape(18.dp))
+        )
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(
+                modifier = Modifier.size(42.dp).clip(RoundedCornerShape(15.dp)).background(Color.White.copy(alpha = 0.19f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("✓", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 24.sp)
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text("解析成功 · 找到 $resourceCount 项资源", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
+                Text("上滑页面查看视频、音频和图片", color = Color.White.copy(alpha = 0.94f), fontWeight = FontWeight.Medium, fontSize = 12.sp)
+                Text("也可以点击此处直接跳转到解析结果", color = Color.White.copy(alpha = 0.82f), fontSize = 10.sp)
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("↑", modifier = Modifier.offset(y = arrowOffset.dp), color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold)
+                Text("查看", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
             }
         }
     }
