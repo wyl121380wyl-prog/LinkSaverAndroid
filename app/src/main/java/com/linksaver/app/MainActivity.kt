@@ -222,6 +222,9 @@ private fun LinkSaverApp(sharedText: String) {
     val context = LocalContext.current
     val hazeState = rememberHazeState()
     val homeListState = rememberLazyListState()
+    val downloadsListState = rememberLazyListState()
+    val libraryListState = rememberLazyListState()
+    val settingsScrollState = rememberScrollState()
     val downloads = remember { DownloadRepository(context.applicationContext) }
     val updateManager = remember { AppUpdateManager(context.applicationContext) }
     val initialDownloadId = remember {
@@ -565,15 +568,16 @@ private fun LinkSaverApp(sharedText: String) {
                             .onFailure { status = "下载任务创建失败：" + (it.message ?: "未知错误") }
                     }
                 )
-                1 -> DownloadListScreen("下载任务", tasks, downloads, onRefresh = { tasks = downloads.tasks() })
-                2 -> DownloadListScreen("本地媒体", tasks, downloads, onRefresh = { tasks = downloads.tasks() }, libraryMode = true)
+                1 -> DownloadListScreen("下载任务", tasks, downloads, listState = downloadsListState, onRefresh = { tasks = downloads.tasks() })
+                2 -> DownloadListScreen("本地媒体", tasks, downloads, listState = libraryListState, onRefresh = { tasks = downloads.tasks() }, libraryMode = true)
                 else -> SettingsScreen(
                     currentVersion = updateManager.currentVersion(),
                     updateStatus = updateMessage,
                     isCheckingUpdate = isCheckingUpdate,
                     hasDownloadedUpdate = updateDownloadId?.let { updateManager.downloadedApkFile(it) != null } == true,
                     onCheckUpdate = { checkForUpdates(true) },
-                    onInstallUpdate = installDownloadedUpdate
+                    onInstallUpdate = installDownloadedUpdate,
+                    scrollState = settingsScrollState
                 )
                         }
                     }
@@ -999,40 +1003,22 @@ private fun GlassActionButton(
         animationSpec = spring(dampingRatio = 0.56f, stiffness = 600f),
         label = "glass-button-press"
     )
-    val buttonSurface = remember(primary) {
-        if (primary) {
-            Brush.linearGradient(
-                listOf(
-                    Color(0xFF174C9F).copy(alpha = 0.90f),
-                    Color(0xFF3F8BE8).copy(alpha = 0.82f),
-                    Color(0xFF626FDB).copy(alpha = 0.88f)
-                )
-            )
-        } else {
-            Brush.linearGradient(
-                listOf(
-                    Color(0xFFBBD9FF).copy(alpha = 0.84f),
-                    Color(0xFFF4F8FF).copy(alpha = 0.92f),
-                    Color(0xFFC9DCFF).copy(alpha = 0.86f)
-                )
-            )
-        }
-    }
+    val buttonSurface = if (primary) Color(0xFF6FA6F4).copy(alpha = 0.22f) else Color.White.copy(alpha = 0.16f)
     val glassStyle = remember(primary) {
         GlassStyle.regular.then {
-            backgroundColor(Color.White.copy(alpha = 0.14f))
+            backgroundColor(Color.White.copy(alpha = 0.055f))
             tint(
-                if (primary) Color(0xFF8FC5FF).copy(alpha = 0.38f)
-                else Color.White.copy(alpha = 0.48f)
+                if (primary) Color(0xFF8AB8FF).copy(alpha = 0.22f)
+                else Color(0xFFEAF3FF).copy(alpha = 0.18f)
             )
-            specularIntensity(0.96f)
-            ambientResponse(0.72f)
-            edgeSoftness(3.dp)
+            specularIntensity(0.90f)
+            ambientResponse(0.48f)
+            edgeSoftness(2.4.dp)
             shape(shape)
             chromaticAberrationStrength(0.085f)
-            edgeShadow(Color(0xFF173F82).copy(alpha = 0.16f))
-            edgeOutline(Color.White.copy(alpha = 0.78f), 0.9.dp)
-            rimHighlight(0.96f, 1.4.dp, 0.26f)
+            edgeShadow(Color(0xFF173F82).copy(alpha = 0.12f))
+            edgeOutline(Color.White.copy(alpha = 0.58f), 0.8.dp)
+            rimHighlight(0.82f, 1.1.dp, 0.16f)
             pressed {
                 lightingIntensity(1.0f)
                 refractionMultiplier(1.10f)
@@ -1078,10 +1064,10 @@ private fun GlassActionButton(
                 .background(
                     Brush.verticalGradient(
                         listOf(
-                            Color.White.copy(alpha = if (primary) 0.34f else 0.52f),
-                            Color.White.copy(alpha = 0.12f),
+                            Color.White.copy(alpha = if (primary) 0.30f else 0.36f),
+                            Color.White.copy(alpha = 0.09f),
                             Color.Transparent,
-                            Color(0xFF163B7B).copy(alpha = if (primary) 0.15f else 0.035f)
+                            Color(0xFF163B7B).copy(alpha = if (primary) 0.09f else 0.025f)
                         )
                     )
                 )
@@ -1092,7 +1078,7 @@ private fun GlassActionButton(
                 .offset(x = (-18).dp, y = (-28).dp)
                 .size(132.dp, 72.dp)
                 .blur(19.dp)
-                .background(Color.White.copy(alpha = if (primary) 0.30f else 0.46f), RoundedCornerShape(50))
+                .background(Color.White.copy(alpha = if (primary) 0.22f else 0.28f), RoundedCornerShape(50))
         )
         Box(
             Modifier
@@ -1594,6 +1580,7 @@ private fun DownloadListScreen(
     title: String,
     tasks: List<DownloadRepository.Task>,
     repository: DownloadRepository,
+    listState: LazyListState,
     onRefresh: () -> Unit,
     libraryMode: Boolean = false
 ) {
@@ -1617,37 +1604,63 @@ private fun DownloadListScreen(
             }
         } else {
             LazyColumn(
+                state = listState,
                 verticalArrangement = Arrangement.spacedBy(9.dp),
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 132.dp)
             ) {
                 items(visibleTasks, key = { it.id }) { task ->
                     Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
                         Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                            Text(
+                                task.title,
+                                color = Ink,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 13.sp,
+                                modifier = Modifier.fillMaxWidth(),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(7.dp)
+                            ) {
                                 Text(
-                                    task.title,
-                                    color = Ink,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 12.sp,
-                                    modifier = Modifier.weight(1f).padding(end = 8.dp),
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    task.status,
+                                    when {
+                                        task.status.startsWith("失败") -> "下载失败"
+                                        task.status == "已完成" -> "已完成"
+                                        task.status == "下载中" -> "下载中"
+                                        task.status == "等待中" -> "等待中"
+                                        else -> task.status.substringBefore("：").substringBefore(":").ifBlank { task.status }
+                                    },
                                     color = when {
-                                        task.status == "已完成" -> Forest
                                         task.status.startsWith("失败") -> Color(0xFFB33A3A)
-                                        else -> Muted
+                                        task.status == "已完成" -> Forest
+                                        else -> Color(0xFF315B9D)
                                     },
                                     fontSize = 10.sp,
-                                    fontWeight = if (task.status.startsWith("失败")) FontWeight.SemiBold else FontWeight.Medium,
-                                    modifier = Modifier.widthIn(max = 72.dp),
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis
+                                    fontWeight = FontWeight.Bold
                                 )
+                            }
+                            if (task.status.startsWith("失败")) {
+                                val failureReason = task.status
+                                    .removePrefix("失败：")
+                                    .removePrefix("失败:")
+                                    .removePrefix("失败")
+                                    .trimStart(' ', '：', ':', '（', '(')
+                                    .trimEnd('）', ')')
+                                if (failureReason.isNotBlank()) {
+                                    Text(
+                                        failureReason,
+                                        color = Color(0xFF9D4545),
+                                        fontSize = 11.sp,
+                                        lineHeight = 16.sp,
+                                        modifier = Modifier.fillMaxWidth(),
+                                        maxLines = 3,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                             if (task.totalBytes > 0) {
                                 androidx.compose.material3.LinearProgressIndicator(progress = { task.progress / 100f }, modifier = Modifier.fillMaxWidth())
@@ -1770,11 +1783,12 @@ private fun SettingsScreen(
     isCheckingUpdate: Boolean,
     hasDownloadedUpdate: Boolean,
     onCheckUpdate: () -> Unit,
-    onInstallUpdate: () -> Unit
+    onInstallUpdate: () -> Unit,
+    scrollState: androidx.compose.foundation.ScrollState
 ) {
     Column(
         Modifier.fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scrollState)
             .padding(start = 18.dp, top = 98.dp, end = 18.dp, bottom = 132.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
