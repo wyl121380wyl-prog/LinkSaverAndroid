@@ -327,14 +327,19 @@ class PlatformWebResolverActivity : ComponentActivity() {
                     if (responseUrl.contains(Regex("aweme|detail|playurl|video|feed|note", RegexOption.IGNORE_CASE))) detailResponses++
                     val body = msg.optString("body")
                     if (currentPlatform == Platform.DOUYIN) {
+                        // The requested ID must come from the current page URL, never
+                        // from an arbitrary API request (which may belong to recommendations).
                         val expectedId = expectedAwemeId
-                            ?: DouyinNativeParser.extractAwemeIdFromUrl(responseUrl)?.also { expectedAwemeId = it }
                         // Never accept a feed/recommendation response as the requested work.
                         val matchesRequestedWork = expectedId != null &&
                             DouyinNativeParser.isValidDetailPayload(body, expectedId)
                         if (matchesRequestedWork) {
-                            DouyinMediaExtractor.metadataFromPayload(body)?.let(::updateWorkMetadata)
-                            DouyinMediaExtractor.fromPayload(body, finalPageUrl).forEach(::addCandidate)
+                            DouyinMediaExtractor.metadataFromPayload(body, expectedId)?.let(::updateWorkMetadata)
+                            DouyinMediaExtractor.fromPayload(
+                                body,
+                                finalPageUrl,
+                                expectedAwemeId = expectedId
+                            ).forEach(::addCandidate)
                         } else if (responseUrl.contains(Regex("aweme|detail|note|slides|video", RegexOption.IGNORE_CASE))) {
                             errors += "已忽略与当前作品 ID 不匹配或无法确认作品 ID 的抖音响应"
                         }
@@ -373,8 +378,12 @@ class PlatformWebResolverActivity : ComponentActivity() {
                         val matchesRequestedWork = expectedId != null &&
                             DouyinNativeParser.isValidDetailPayload(snapshotJson, expectedId)
                         if (matchesRequestedWork) {
-                            DouyinMediaExtractor.metadataFromPayload(snapshotJson)?.let(::updateWorkMetadata)
-                            DouyinMediaExtractor.fromPayload(snapshotJson, pageReferer).forEach(::addCandidate)
+                            DouyinMediaExtractor.metadataFromPayload(snapshotJson, expectedId)?.let(::updateWorkMetadata)
+                            DouyinMediaExtractor.fromPayload(
+                                snapshotJson,
+                                pageReferer,
+                                expectedAwemeId = expectedId
+                            ).forEach(::addCandidate)
                         }
                     } else {
                         CandidateExtractor.fromPayload(payload.toString(), pageReferer, currentPlatform).forEach(::addCandidate)
@@ -449,9 +458,12 @@ class PlatformWebResolverActivity : ComponentActivity() {
             val verifiedVideos = com.linksaver.app.domain.CandidateRanking.rank(
                 probeResults.mapNotNull { it.candidate }
             )
-            val failedProbes = probeResults.filter { it.candidate == null }
-            failedProbes.take(8).forEach { result ->
-                errors += "视频媒体探测失败：HTTP ${result.httpStatus ?: "-"}，${result.contentType ?: "未知类型"}，${result.failure ?: "未知原因"}"
+            val failedProbes = probeResults.mapIndexedNotNull { index, result ->
+                if (result.candidate == null) result to rawVideoCandidates.getOrNull(index) else null
+            }
+            failedProbes.take(8).forEach { (result, source) ->
+                val host = source?.let { runCatching { URI(it.url).host }.getOrNull() }.orEmpty()
+                errors += "视频媒体探测失败：来源 ${source?.sourceField ?: "unknown"}，主机 ${host.ifBlank { "unknown" }}，HTTP ${result.httpStatus ?: "-"}，${result.contentType ?: "未知类型"}，${result.failure ?: "未知原因"}"
             }
 
             // Preserve image-only and audio resources too: photo-note posts must not be
@@ -479,6 +491,26 @@ class PlatformWebResolverActivity : ComponentActivity() {
                 put("probeAttempts", probeResults.size)
                 put("probePassed", verifiedVideos.size)
                 put("probeFailed", failedProbes.size)
+                put("rawVideoCandidateSummary", JSONArray().apply {
+                    rawVideoCandidates.forEach { candidate ->
+                        put(JSONObject().apply {
+                            put("source", candidate.sourceField)
+                            put("host", runCatching { URI(candidate.url).host }.getOrNull() ?: "unknown")
+                            put("kind", candidate.kind.name)
+                        })
+                    }
+                })
+                put("failedProbeSummary", JSONArray().apply {
+                    failedProbes.forEach { (result, source) ->
+                        put(JSONObject().apply {
+                            put("source", source?.sourceField ?: "unknown")
+                            put("host", source?.let { runCatching { URI(it.url).host }.getOrNull() } ?: "unknown")
+                            put("httpStatus", result.httpStatus ?: JSONObject.NULL)
+                            put("contentType", result.contentType ?: JSONObject.NULL)
+                            put("failure", result.failure ?: JSONObject.NULL)
+                        })
+                    }
+                })
                 put("mediaCandidates", finalCandidates.size)
                 put("videoCount", videoCount)
                 put("imageCount", imageCount)

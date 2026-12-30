@@ -476,6 +476,74 @@ class DouyinMediaExtractorTest {
     }
 
     @Test
+    fun scopesExtractionToRequestedAwemeWhenResponseAlsoContainsRecommendations() {
+        val targetId = "7724639445991925369"
+        val payload = """
+            {
+              "aweme_detail": {
+                "aweme_id": "$targetId",
+                "desc": "Requested work",
+                "video": {
+                  "play_addr": {
+                    "url_list": ["https://cdn.example.org/requested.mp4"]
+                  }
+                }
+              },
+              "recommendation": {
+                "item_list": [
+                  {
+                    "aweme_id": "7724639445991925300",
+                    "desc": "Recommended work",
+                    "video": {
+                      "play_addr": {
+                        "url_list": ["https://cdn.example.org/recommended.mp4"]
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+
+        val candidates = DouyinMediaExtractor.fromPayload(
+            payload,
+            expectedAwemeId = targetId
+        )
+        val metadata = DouyinMediaExtractor.metadataFromPayload(payload, targetId)!!
+
+        assertEquals(1, candidates.size)
+        assertEquals("https://cdn.example.org/requested.mp4", candidates.single().url)
+        assertEquals("Requested work", metadata.getString("title"))
+    }
+
+    @Test
+    fun rejectsUnidentifiedObjectsWhenAnExpectedAwemeIdIsRequired() {
+        val payload = """
+            {
+              "aweme_detail": {
+                "desc": "Object without an ID",
+                "video": {
+                  "play_addr": {
+                    "url_list": ["https://cdn.example.org/unidentified.mp4"]
+                  }
+                }
+              }
+            }
+        """.trimIndent()
+
+        assertTrue(
+            DouyinMediaExtractor.fromPayload(
+                payload,
+                expectedAwemeId = "7724639445991925369"
+            ).isEmpty()
+        )
+        assertEquals(
+            null,
+            DouyinMediaExtractor.metadataFromPayload(payload, "7724639445991925369")
+        )
+    }
+
+    @Test
     fun segmentedStreamsAreNotReturnedAsDirectMp4Downloads() {
         val payload = """
             {
