@@ -1410,7 +1410,6 @@ private fun HomeScreen(
                     CandidateCard(
                         candidate = candidate,
                         qualityLabel = "作品公开音轨",
-                        hazeState = rootHazeState,
                         downloadTask = downloadTasks[candidate.url],
                         onDownload = { onDownload(candidate) }
                     )
@@ -1423,7 +1422,6 @@ private fun HomeScreen(
                     CandidateCard(
                         candidate = candidate,
                         qualityLabel = "图片资源",
-                        hazeState = rootHazeState,
                         downloadTask = downloadTasks[candidate.url],
                         onDownload = { onDownload(candidate) }
                     )
@@ -1595,7 +1593,7 @@ private fun CandidateCard(
                 symbol = buttonSymbol,
                 enabled = !queued && !running && !completed,
                 modifier = Modifier.fillMaxWidth(),
-                height = 48.dp,
+                height = 46.dp,
                 onClick = onDownload
             )
         }
