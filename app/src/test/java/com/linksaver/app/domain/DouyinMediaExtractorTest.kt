@@ -374,6 +374,107 @@ class DouyinMediaExtractorTest {
         assertEquals("https://cdn.example.org/ssr-photo.png", candidates.single().url)
     }
 
+
+    @Test
+    fun extractsLivePhotoVideoNestedInsideImagePlayAddr() {
+        val payload = """
+            {
+              "aweme_detail": {
+                "aweme_id": "7724639445991925369",
+                "desc": "Live Photo sample",
+                "images": [
+                  {
+                    "url_list": ["https://cdn.example.org/still.jpg"],
+                    "video": {
+                      "duration": 3200,
+                      "playAddr": [
+                        {"src": "https://cdn.example.org/live-photo-v3.mp4"}
+                      ]
+                    }
+                  }
+                ],
+                "music": {
+                  "play_url": {
+                    "url_list": ["https://cdn.example.org/soundtrack.mp3"]
+                  }
+                },
+                "video": {}
+              }
+            }
+        """.trimIndent()
+
+        val candidates = DouyinMediaExtractor.fromPayload(payload)
+        val nestedVideo = candidates.single {
+            it.kind == MediaKind.VIDEO && it.sourceField.contains("images[0].video.playAddr")
+        }
+        val image = candidates.single { it.kind == MediaKind.IMAGE }
+        val audio = candidates.single { it.kind == MediaKind.AUDIO }
+
+        assertEquals("https://cdn.example.org/live-photo-v3.mp4", nestedVideo.url)
+        assertEquals("https://cdn.example.org/still.jpg", image.url)
+        assertEquals("https://cdn.example.org/soundtrack.mp3", audio.url)
+    }
+
+    @Test
+    fun extractsLivePhotoVideoFromPlayAddrAndPlayAddrUrlList() {
+        val payload = """
+            {
+              "aweme_detail": {
+                "images": [
+                  {
+                    "url_list": ["https://cdn.example.org/still-1.jpg"],
+                    "video": {
+                      "play_addr": {
+                        "url_list": ["https://cdn.example.org/live-1.mp4"]
+                      }
+                    }
+                  },
+                  {
+                    "url_list": ["https://cdn.example.org/still-2.jpg"],
+                    "video": {
+                      "playApi": "https://cdn.example.org/live-2.mp4"
+                    }
+                  }
+                ],
+                "video": {}
+              }
+            }
+        """.trimIndent()
+
+        val candidates = DouyinMediaExtractor.fromPayload(payload)
+            .filter { it.kind == MediaKind.VIDEO }
+
+        assertEquals(2, candidates.size)
+        assertTrue(candidates.any { it.url == "https://cdn.example.org/live-1.mp4" })
+        assertTrue(candidates.any { it.url == "https://cdn.example.org/live-2.mp4" })
+    }
+
+    @Test
+    fun buildsPlaybackEndpointFromLivePhotoPlayAddressUri() {
+        val payload = """
+            {
+              "aweme_detail": {
+                "images": [
+                  {
+                    "url_list": ["https://cdn.example.org/still.jpg"],
+                    "video": {
+                      "play_addr": {"uri": "v0200livephoto123456"}
+                    }
+                  }
+                ],
+                "video": {}
+              }
+            }
+        """.trimIndent()
+
+        val candidate = DouyinMediaExtractor.fromPayload(payload)
+            .single { it.kind == MediaKind.VIDEO }
+
+        assertTrue(candidate.url.startsWith("https://aweme.snssdk.com/aweme/v1/play/"))
+        assertTrue(candidate.url.contains("video_id=v0200livephoto123456"))
+        assertEquals("douyin.images[0].video.play_addr.uri", candidate.sourceField)
+    }
+
     @Test
     fun segmentedStreamsAreNotReturnedAsDirectMp4Downloads() {
         val payload = """
