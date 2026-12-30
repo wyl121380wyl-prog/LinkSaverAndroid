@@ -44,9 +44,10 @@ object DouyinNativeParser {
     ) {
         val videoCount: Int get() = candidates.count { it.kind == MediaKind.VIDEO }
         val audioCount: Int get() = candidates.count { it.kind == MediaKind.AUDIO }
+        val imageCount: Int get() = candidates.count { it.kind == MediaKind.IMAGE }
 
         val message: String
-            get() = "原生解析完成：找到 $videoCount 个可验证视频档位、$audioCount 个音频资源。结果直接显示在 LinkSaver。"
+            get() = "原生解析完成：找到 $videoCount 个可验证视频档位、$imageCount 张图文图片、$audioCount 个音频资源。结果直接显示在 LinkSaver。"
     }
 
     private data class HttpResult(
@@ -104,15 +105,18 @@ object DouyinNativeParser {
 
         val verifiedVideos = probed.mapNotNull { it.candidate }
         val audioCandidates = extracted.filter { it.kind == MediaKind.AUDIO }
-        val finalCandidates = (verifiedVideos + audioCandidates)
+        val imageCandidates = extracted.filter { it.kind == MediaKind.IMAGE }
+        val finalCandidates = (verifiedVideos + imageCandidates + audioCandidates)
             .distinctBy { it.kind.name + "|" + it.url }
 
-        if (verifiedVideos.isEmpty()) {
+        if (finalCandidates.isEmpty()) {
             val failed = probed.mapNotNull { it.failure }.distinct().take(5)
+            val reason = when {
+                videoCandidates.isEmpty() -> "响应中没有提取到可公开访问的视频、图文图片或音频资源字段。"
+                else -> "视频地址探测未通过：${failed.joinToString("、").ifBlank { "媒体地址不可用" }}"
+            }
             throw IOException(
-                "详情已取得，但没有可验证的视频播放地址。" +
-                    (if (videoCandidates.isEmpty()) "响应中没有提取到 play_addr / bit_rate 播放字段。"
-                    else "地址探测结果：${failed.joinToString("、")}") +
+                "详情已取得，但没有可用的公开媒体资源。$reason" +
                     "（作品 ID：${resolved.awemeId}；详情源：${fetched.endpoint}）"
             )
         }

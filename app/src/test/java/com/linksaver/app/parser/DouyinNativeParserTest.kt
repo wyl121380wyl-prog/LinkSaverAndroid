@@ -141,6 +141,27 @@ class DouyinNativeParserTest {
         assertFalse(DouyinNativeParser.isValidDetailPayload(blocked, workId))
     }
 
+
+    @Test
+    fun acceptsImageOnlyAwemeDetailResponseShape() {
+        val body = """
+            {
+              "status_code": 0,
+              "aweme_detail": {
+                "aweme_id": "$workId",
+                "desc": "public photo post",
+                "author": {"nickname": "creator"},
+                "images": [
+                  {"url_list": ["https://cdn.example.org/photo-1.jpg"]},
+                  {"url_list": ["https://cdn.example.org/photo-2.jpg"]}
+                ]
+              }
+            }
+        """.trimIndent()
+
+        assertTrue(DouyinNativeParser.isValidDetailPayload(body, workId))
+    }
+
     @Test
     fun rejectsMalformedAwemeIdWhenBuildingEndpoints() {
         assertTrue(runCatching {

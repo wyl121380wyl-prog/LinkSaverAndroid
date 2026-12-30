@@ -30,7 +30,9 @@ object DouyinMediaExtractor {
         val cover = video?.optJSONObject("origin_cover")
             ?: video?.optJSONObject("cover")
             ?: video?.optJSONObject("dynamic_cover")
+        val firstImage = imageEntries(detail).firstOrNull()
         val coverUrl = firstRawUrl(cover?.opt("url_list") ?: cover?.opt("urlList") ?: cover)
+            ?: firstImage?.let { firstRawUrl(it.opt("url_list") ?: it.opt("urlList") ?: it) }
         val duration = video?.optPositiveLong("duration")
         return JSONObject().apply {
             put("title", detail.optString("desc").takeIf { it.isNotBlank() } ?: JSONObject.NULL)
@@ -64,8 +66,37 @@ object DouyinMediaExtractor {
 
         val output = mutableListOf<MediaCandidate>()
         details.distinctBy { it.toString() }.forEach { detail ->
-            val video = detail.optJSONObject("video") ?: return@forEach
-            val inheritedWatermark = watermarkOf(detail) ?: watermarkOf(video) ?: WatermarkStatus.UNKNOWN
+            val video = detail.optJSONObject("video")
+            val inheritedWatermark = watermarkOf(detail)
+                ?: video?.let(::watermarkOf)
+                ?: WatermarkStatus.UNKNOWN
+
+            // Photo-mode / image-note works do not necessarily contain a "video" object.
+            // Use only image URLs explicitly exposed in the public image list; never
+            // substitute the cover thumbnail for the actual image collection.
+            imageEntries(detail).forEachIndexed { index, image ->
+                val downloadUrls = collectDirectImageUrls(
+                    image.opt("download_url_list") ?: image.opt("downloadUrlList")
+                )
+                val displayUrls = collectDirectImageUrls(
+                    image.opt("url_list") ?: image.opt("urlList") ?: image.opt("UrlList") ?: image
+                )
+                val imageUrl = (downloadUrls + displayUrls).distinct().firstOrNull()
+                if (imageUrl != null) {
+                    output += MediaCandidate(
+                        url = imageUrl,
+                        kind = MediaKind.IMAGE,
+                        sourceField = "douyin.images[$index]",
+                        width = image.optPositiveInt("width"),
+                        height = image.optPositiveInt("height"),
+                        watermark = watermarkOf(image) ?: inheritedWatermark,
+                        referer = referer
+                    )
+                }
+            }
+
+            // Image-only works are valid parse results; continue only when a video node exists.
+            if (video == null) return@forEach
 
             // A work may expose its original soundtrack separately from the video stream.
             // This is a source-provided audio track; it is not an FFmpeg extraction of speech
@@ -176,6 +207,49 @@ object DouyinMediaExtractor {
         return CandidateRanking.rank(output.distinctBy { it.url })
     }
 
+    private fun imageEntries(detail: JSONObject): List<JSONObject> {
+        val arrays = listOfNotNull(
+            detail.optJSONArray("images"),
+            detail.optJSONArray("image_list"),
+            detail.optJSONArray("imageList"),
+            detail.optJSONArray("image_data"),
+            detail.optJSONObject("image_post_info")?.optJSONArray("images"),
+            detail.optJSONObject("imagePostInfo")?.optJSONArray("images")
+        )
+        val entries = arrays.flatMap { array ->
+            (0 until array.length()).mapNotNull { array.optJSONObject(it) }
+        }
+        if (entries.isNotEmpty()) return entries
+        return listOfNotNull(
+            detail.optJSONObject("images"),
+            detail.optJSONObject("image_list"),
+            detail.optJSONObject("imageList")
+        )
+    }
+
+    private fun collectDirectImageUrls(value: Any?): List<String> {
+        val result = linkedSetOf<String>()
+        fun visit(node: Any?, depth: Int) {
+            if (depth > 8 || node == null || node == JSONObject.NULL) return
+            when (node) {
+                is String -> {
+                    val uri = runCatching { java.net.URI(node) }.getOrNull()
+                    if (uri?.scheme.equals("https", ignoreCase = true) && !uri.host.isNullOrBlank()) {
+                        result += node
+                    }
+                }
+                is JSONArray -> for (i in 0 until node.length()) visit(node.opt(i), depth + 1)
+                is JSONObject -> {
+                    listOf("url_list", "urlList", "UrlList", "url", "uri", "src").forEach { key ->
+                        if (node.has(key)) visit(node.opt(key), depth + 1)
+                    }
+                }
+            }
+        }
+        visit(value, 0)
+        return result.toList()
+    }
+
     private fun collectDetails(value: Any?, output: MutableList<JSONObject>, depth: Int) {
         if (depth > 40 || value == null || value == JSONObject.NULL) return
         when (value) {
@@ -184,9 +258,12 @@ object DouyinMediaExtractor {
                 value.optJSONObject("videoDetail")?.let(output::add)
                 // SSR share pages may expose videoInfoRes.item_list[0] directly,
                 // without wrapping the work in "aweme_detail".
-                if (value.optJSONObject("video") != null &&
-                    (value.has("aweme_id") || value.has("item_id") || value.has("desc"))
-                ) {
+                val hasMediaNode = value.optJSONObject("video") != null ||
+                    value.optJSONArray("images") != null ||
+                    value.optJSONArray("image_list") != null ||
+                    value.optJSONArray("imageList") != null ||
+                    value.optJSONObject("image_post_info")?.optJSONArray("images") != null
+                if (hasMediaNode && (value.has("aweme_id") || value.has("item_id") || value.has("desc"))) {
                     output.add(value)
                 }
                 val keys = value.keys()

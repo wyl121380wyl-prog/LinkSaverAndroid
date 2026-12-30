@@ -312,6 +312,68 @@ class DouyinMediaExtractorTest {
         assertEquals(WatermarkStatus.PLATFORM_MARKED_WATERMARKED, candidate.watermark)
     }
 
+
+    @Test
+    fun extractsImageOnlyDouyinPhotoPostWithoutVideoNode() {
+        val payload = """
+            {
+              "aweme_detail": {
+                "aweme_id": "7724639445991925369",
+                "desc": "我有一身倔犟的脾气",
+                "author": {"nickname": "zzz."},
+                "images": [
+                  {
+                    "width": 1080,
+                    "height": 1440,
+                    "url_list": ["https://cdn.example.org/photo-1.jpg?image=1"],
+                    "download_url_list": ["https://cdn.example.org/photo-1-download.jpg?token=public"]
+                  },
+                  {
+                    "width": 1080,
+                    "height": 1440,
+                    "url_list": ["https://cdn.example.org/photo-2.webp"]
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+
+        val candidates = DouyinMediaExtractor.fromPayload(payload)
+        val metadata = DouyinMediaExtractor.metadataFromPayload(payload)!!
+
+        assertEquals(2, candidates.size)
+        assertTrue(candidates.all { it.kind == MediaKind.IMAGE })
+        assertEquals("https://cdn.example.org/photo-1-download.jpg?token=public", candidates[0].url)
+        assertEquals(".jpg", candidates[0].fileExtension)
+        assertEquals("https://cdn.example.org/photo-2.webp", candidates[1].url)
+        assertEquals("我有一身倔犟的脾气", metadata.getString("title"))
+        assertEquals("https://cdn.example.org/photo-1.jpg?image=1", metadata.getString("coverUrl"))
+    }
+
+    @Test
+    fun extractsDirectSsrImageOnlyWorkObject() {
+        val payload = """
+            {
+              "loaderData": {
+                "note_(id)/page": {
+                  "itemInfo": {
+                    "aweme_id": "7724639445991925369",
+                    "desc": "photo note",
+                    "image_list": [
+                      {"urlList": [{"url": "https://cdn.example.org/ssr-photo.png"}]}
+                    ]
+                  }
+                }
+              }
+            }
+        """.trimIndent()
+
+        val candidates = DouyinMediaExtractor.fromPayload(payload)
+        assertEquals(1, candidates.size)
+        assertEquals(MediaKind.IMAGE, candidates.single().kind)
+        assertEquals("https://cdn.example.org/ssr-photo.png", candidates.single().url)
+    }
+
     @Test
     fun segmentedStreamsAreNotReturnedAsDirectMp4Downloads() {
         val payload = """
