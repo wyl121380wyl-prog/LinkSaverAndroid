@@ -334,12 +334,8 @@ class PlatformWebResolverActivity : ComponentActivity() {
                         val matchesRequestedWork = expectedId != null &&
                             DouyinNativeParser.isValidDetailPayload(body, expectedId)
                         if (matchesRequestedWork) {
-                            DouyinMediaExtractor.metadataFromPayload(body, expectedId)?.let(::updateWorkMetadata)
-                            DouyinMediaExtractor.fromPayload(
-                                body,
-                                finalPageUrl,
-                                expectedAwemeId = expectedId
-                            ).forEach(::addCandidate)
+                            DouyinMediaExtractor.metadataFromPayload(body)?.let(::updateWorkMetadata)
+                            DouyinMediaExtractor.fromPayload(body, finalPageUrl).forEach(::addCandidate)
                         } else if (responseUrl.contains(Regex("aweme|detail|note|slides|video", RegexOption.IGNORE_CASE))) {
                             errors += "已忽略与当前作品 ID 不匹配或无法确认作品 ID 的抖音响应"
                         }
@@ -378,12 +374,8 @@ class PlatformWebResolverActivity : ComponentActivity() {
                         val matchesRequestedWork = expectedId != null &&
                             DouyinNativeParser.isValidDetailPayload(snapshotJson, expectedId)
                         if (matchesRequestedWork) {
-                            DouyinMediaExtractor.metadataFromPayload(snapshotJson, expectedId)?.let(::updateWorkMetadata)
-                            DouyinMediaExtractor.fromPayload(
-                                snapshotJson,
-                                pageReferer,
-                                expectedAwemeId = expectedId
-                            ).forEach(::addCandidate)
+                            DouyinMediaExtractor.metadataFromPayload(snapshotJson)?.let(::updateWorkMetadata)
+                            DouyinMediaExtractor.fromPayload(snapshotJson, pageReferer).forEach(::addCandidate)
                         }
                     } else {
                         CandidateExtractor.fromPayload(payload.toString(), pageReferer, currentPlatform).forEach(::addCandidate)
