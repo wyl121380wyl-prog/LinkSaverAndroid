@@ -119,6 +119,7 @@ import com.linksaver.app.domain.MediaKind
 import com.linksaver.app.domain.Platform
 import com.linksaver.app.domain.WatermarkStatus
 import com.linksaver.app.download.DownloadRepository
+import com.linksaver.app.download.retainExistingCandidateTaskIds
 import com.linksaver.app.parser.BilibiliNativeParser
 import com.linksaver.app.parser.DouyinNativeParser
 import com.linksaver.app.parser.HelloTikWebActivity
