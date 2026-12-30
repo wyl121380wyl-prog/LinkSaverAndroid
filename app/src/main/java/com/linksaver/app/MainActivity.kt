@@ -586,7 +586,6 @@ private fun LinkSaverApp(sharedText: String) {
         }
         }
         GlassHeader(
-            hazeState = hazeState,
             modifier = Modifier.align(Alignment.TopCenter)
         )
         val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
@@ -597,7 +596,6 @@ private fun LinkSaverApp(sharedText: String) {
             modifier = Modifier.align(Alignment.BottomCenter)
         ) {
             GlassBottomBar(
-                hazeState = hazeState,
                 selected = activeTab,
                 onSelected = { activeTab = it }
             )
@@ -1184,7 +1182,6 @@ private fun HomeScreen(
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                         GlassActionButton(
-                            hazeState = actionHazeState,
                             text = "粘贴链接",
                             symbol = "↧",
                             primary = false,
@@ -1193,7 +1190,6 @@ private fun HomeScreen(
                             onClick = onPaste
                         )
                         GlassActionButton(
-                            hazeState = actionHazeState,
                             text = if (isParsing) "解析中…" else "识别并解析",
                             symbol = "⌕",
                             primary = true,
@@ -1451,7 +1447,6 @@ private fun CandidateCard(
             }
 
             GlassActionButton(
-                hazeState = hazeState,
                 text = buttonText,
                 symbol = buttonSymbol,
                 primary = !completed,
