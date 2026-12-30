@@ -1153,10 +1153,10 @@ private fun DownloadGlassActionButton(
         animationSpec = spring(dampingRatio = 0.62f, stiffness = 520f),
         label = "download-glass-press"
     )
-    val glassStyle = remember {
+    val glassStyle = remember(primary) {
         GlassStyle.regular.then {
-            backgroundColor(Color(0xFF1D5EBB).copy(alpha = 0.30f))
-            tint(Color(0xFF76AEFF).copy(alpha = 0.24f))
+            backgroundColor((if (primary) Color(0xFF1D5EBB) else Color(0xFF365B86)).copy(alpha = 0.30f))
+            tint((if (primary) Color(0xFF76AEFF) else Color(0xFF9DBBE0)).copy(alpha = 0.24f))
             specularIntensity(0.72f)
             ambientResponse(0.42f)
             edgeSoftness(1.8.dp)
