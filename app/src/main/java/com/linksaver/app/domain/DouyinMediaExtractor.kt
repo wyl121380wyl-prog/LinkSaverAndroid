@@ -20,10 +20,10 @@ object DouyinMediaExtractor {
      * Public, non-sensitive work metadata used by the result card. This is display
      * information only; it is not used to invent media URLs or claim watermark status.
      */
-    fun metadataFromPayload(payload: String, expectedAwemeId: String? = null): JSONObject? {
+    fun metadataFromPayload(payload: String): JSONObject? {
         val root = runCatching { JSONTokener(payload).nextValue() }.getOrNull() ?: return null
         val details = mutableListOf<JSONObject>()
-        collectDetails(root, details, 0, expectedAwemeId)
+        collectDetails(root, details, 0)
         val detail = details.firstOrNull() ?: return null
         val video = detail.optJSONObject("video")
         val author = detail.optJSONObject("author")
@@ -61,14 +61,10 @@ object DouyinMediaExtractor {
         return find(value, 0)
     }
 
-    fun fromPayload(
-        payload: String,
-        referer: String? = null,
-        expectedAwemeId: String? = null
-    ): List<MediaCandidate> {
+    fun fromPayload(payload: String, referer: String? = null): List<MediaCandidate> {
         val root = runCatching { JSONTokener(payload).nextValue() }.getOrNull() ?: return emptyList()
         val details = mutableListOf<JSONObject>()
-        collectDetails(root, details, 0, expectedAwemeId)
+        collectDetails(root, details, 0)
 
         val output = mutableListOf<MediaCandidate>()
         details.distinctBy { it.toString() }.forEach { detail ->
@@ -374,24 +370,12 @@ object DouyinMediaExtractor {
         return result.toList()
     }
 
-    private fun collectDetails(
-        value: Any?,
-        output: MutableList<JSONObject>,
-        depth: Int,
-        expectedAwemeId: String?
-    ) {
+    private fun collectDetails(value: Any?, output: MutableList<JSONObject>, depth: Int) {
         if (depth > 40 || value == null || value == JSONObject.NULL) return
         when (value) {
             is JSONObject -> {
-                // Only retain work objects whose own ID matches the page currently
-                // being resolved. A response may also contain recommendation items.
-                value.optJSONObject("aweme_detail")
-                    ?.takeIf { matchesAwemeId(it, expectedAwemeId) }
-                    ?.let(output::add)
-                value.optJSONObject("videoDetail")
-                    ?.takeIf { matchesAwemeId(it, expectedAwemeId) }
-                    ?.let(output::add)
-
+                value.optJSONObject("aweme_detail")?.let(output::add)
+                value.optJSONObject("videoDetail")?.let(output::add)
                 // SSR share pages may expose videoInfoRes.item_list[0] directly,
                 // without wrapping the work in "aweme_detail".
                 val hasMediaNode = value.optJSONObject("video") != null ||
@@ -399,28 +383,14 @@ object DouyinMediaExtractor {
                     value.optJSONArray("image_list") != null ||
                     value.optJSONArray("imageList") != null ||
                     value.optJSONObject("image_post_info")?.optJSONArray("images") != null
-                val hasWorkIdentity = value.has("aweme_id") || value.has("item_id") ||
-                    value.has("itemId") || value.has("group_id") || value.has("desc")
-                if (hasMediaNode && hasWorkIdentity && matchesAwemeId(value, expectedAwemeId)) {
+                if (hasMediaNode && (value.has("aweme_id") || value.has("item_id") || value.has("desc"))) {
                     output.add(value)
                 }
                 val keys = value.keys()
-                while (keys.hasNext()) {
-                    collectDetails(value.opt(keys.next()), output, depth + 1, expectedAwemeId)
-                }
+                while (keys.hasNext()) collectDetails(value.opt(keys.next()), output, depth + 1)
             }
-            is JSONArray -> for (i in 0 until value.length()) {
-                collectDetails(value.opt(i), output, depth + 1, expectedAwemeId)
-            }
+            is JSONArray -> for (i in 0 until value.length()) collectDetails(value.opt(i), output, depth + 1)
         }
-    }
-
-    private fun matchesAwemeId(value: JSONObject, expectedAwemeId: String?): Boolean {
-        if (expectedAwemeId == null) return true
-        val actualId = sequenceOf("aweme_id", "awemeId", "item_id", "itemId", "group_id")
-            .map { value.optString(it) }
-            .firstOrNull { it.isNotBlank() && it != "null" }
-        return actualId == expectedAwemeId
     }
 
 
