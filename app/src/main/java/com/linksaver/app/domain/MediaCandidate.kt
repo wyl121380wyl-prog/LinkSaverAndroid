@@ -143,18 +143,31 @@ object CandidateSelector {
 object CandidateExtractor {
     private val videoAddressKeys = setOf(
         "play_addr", "playaddr", "play_addr_h264", "play_addr_bytevc1", "download_addr", "downloadaddr",
-        "playapi", "play_api", "contenturl", "content_url", "videourl", "video_url", "metavideourls"
+        "playapi", "play_api", "contenturl", "content_url", "videourl", "video_url", "metavideourls",
+        "masterurl", "backupurls", "mainmvurls", "stream_url", "stream_url_hd", "mp4_hd_url"
     )
     private val imageArrayKeys = setOf(
-        "images", "image_list", "imagedata", "image_data", "slides", "photolist", "metaimageurls", "coverurl", "cover_url"
+        "images", "image_list", "imagelist", "imagedata", "image_data", "slides", "photolist",
+        "pic_infos", "coverurls", "metaimageurls", "coverurl", "cover_url"
     )
-    private val videoContextKeys = setOf("video", "bit_rate", "bitrateinfo", "bitratelist", "videolist", "videodetail")
-    private val imageContextKeys = setOf("image", "images", "image_list", "imagedata", "image_data", "slides", "photolist", "metaimageurls", "coverurl", "cover_url")
+    private val videoContextKeys = setOf(
+        "video", "bit_rate", "bitrateinfo", "bitratelist", "videolist", "videodetail",
+        "media_info", "stream", "masterurl", "backupurls", "mainmv", "adaptation", "representation", "manifest"
+    )
+    private val imageContextKeys = setOf(
+        "image", "images", "image_list", "imagelist", "imagedata", "image_data", "slides",
+        "photolist", "pic_infos", "coverurls", "metaimageurls", "coverurl", "cover_url",
+        "url_default", "urldefault", "urlpre"
+    )
 
-    fun fromPayload(payload: String, referer: String? = null): List<MediaCandidate> {
+    fun fromPayload(
+        payload: String,
+        referer: String? = null,
+        platform: Platform? = null
+    ): List<MediaCandidate> {
         val root = runCatching { org.json.JSONTokener(payload).nextValue() }.getOrNull() ?: return emptyList()
         val result = mutableListOf<MediaCandidate>()
-        walk(root, "root", WatermarkStatus.UNKNOWN, null, referer, result, 0)
+        walk(root, "root", WatermarkStatus.UNKNOWN, null, referer, platform, result, 0)
         val deduped = result.distinctBy { it.kind.name + "|" + it.url }
         return CandidateRanking.rank(deduped)
     }
@@ -165,8 +178,9 @@ object CandidateExtractor {
         val path = uri.path.lowercase(Locale.ROOT)
         val query = uri.rawQuery.orEmpty().lowercase(Locale.ROOT)
         val kind = when {
-            path.matches(Regex(".*\\.(mp4|m4v|mov|webm)(\\.\\w+)?$")) || query.contains("mime_type=video") || query.contains("type=video") -> MediaKind.VIDEO
-            path.matches(Regex(".*\\.(jpg|jpeg|png|webp|gif|avif)(\\.\\w+)?$")) || query.contains("mime_type=image") || query.contains("type=image") -> MediaKind.IMAGE
+            path.matches(Regex(".*\\\\.(mp4|m4v|mov|webm)(\\\\.\\\\w+)?$")) || query.contains("mime_type=video") || query.contains("type=video") -> MediaKind.VIDEO
+            path.matches(Regex(".*\\\\.(mp3|m4a|aac|ogg|opus|wav|flac)(\\\\.\\\\w+)?$")) || query.contains("mime_type=audio") || query.contains("type=audio") -> MediaKind.AUDIO
+            path.matches(Regex(".*\\\\.(jpg|jpeg|png|webp|gif|avif)(\\\\.\\\\w+)?$")) || query.contains("mime_type=image") || query.contains("type=image") -> MediaKind.IMAGE
             else -> return null
         }
         return MediaCandidate(url, kind, "webview-resource", watermark = WatermarkStatus.UNKNOWN, referer = referer)
@@ -180,7 +194,7 @@ object CandidateExtractor {
 
     private fun walk(
         value: Any?, path: String, inherited: WatermarkStatus, meta: Meta?, referer: String?,
-        out: MutableList<MediaCandidate>, depth: Int
+        platform: Platform?, out: MutableList<MediaCandidate>, depth: Int
     ) {
         if (depth > 40 || value == null || value == JSONObject.NULL) return
         when (value) {
@@ -195,26 +209,26 @@ object CandidateExtractor {
                     when {
                         normalized in videoAddressKeys -> addUrls(child, MediaKind.VIDEO, key, localMeta, referer, out)
                         normalized in setOf("poster", "thumbnailurl", "thumbnail_url", "coverurl", "cover_url") -> addUrls(child, MediaKind.IMAGE, key, localMeta, referer, out)
-                        normalized in imageArrayKeys -> walk(child, childPath, localMeta.watermark, localMeta, referer, out, depth + 1)
+                        normalized in imageArrayKeys -> walk(child, childPath, localMeta.watermark, localMeta, referer, platform, out, depth + 1)
                         normalized in setOf("url_list", "urllist", "url", "uri", "src", "currentsrc", "current_src", "contenturl", "content_url", "videourl", "video_url") -> {
                             val kind = when {
-                                imageContextKeys.any { path.lowercase(Locale.ROOT).contains(it) } -> MediaKind.IMAGE
-                                videoContextKeys.any { path.lowercase(Locale.ROOT).contains(it) } -> MediaKind.VIDEO
+                                isImageContext(path.lowercase(Locale.ROOT), platform) -> MediaKind.IMAGE
+                                isVideoContext(path.lowercase(Locale.ROOT), platform) -> MediaKind.VIDEO
                                 else -> MediaKind.UNKNOWN
                             }
                             if (kind != MediaKind.UNKNOWN) addUrls(child, kind, key, localMeta, referer, out)
-                            else walk(child, childPath, localMeta.watermark, localMeta, referer, out, depth + 1)
+                            else walk(child, childPath, localMeta.watermark, localMeta, referer, platform, out, depth + 1)
                         }
-                        else -> walk(child, childPath, localMeta.watermark, localMeta, referer, out, depth + 1)
+                        else -> walk(child, childPath, localMeta.watermark, localMeta, referer, platform, out, depth + 1)
                     }
                 }
             }
-            is JSONArray -> for (i in 0 until value.length()) walk(value.opt(i), "$path[$i]", inherited, meta, referer, out, depth + 1)
+            is JSONArray -> for (i in 0 until value.length()) walk(value.opt(i), "$path[$i]", inherited, meta, referer, platform, out, depth + 1)
             is String -> {
                 val lower = path.lowercase(Locale.ROOT)
                 val kind = when {
-                    imageContextKeys.any { lower.contains(it) } -> MediaKind.IMAGE
-                    videoContextKeys.any { lower.contains(it) } -> MediaKind.VIDEO
+                    isImageContext(lower, platform) -> MediaKind.IMAGE
+                    isVideoContext(lower, platform) -> MediaKind.VIDEO
                     else -> MediaKind.UNKNOWN
                 }
                 val inferred = if (kind != MediaKind.UNKNOWN) kind else {
@@ -222,11 +236,45 @@ object CandidateExtractor {
                         fromResourceUrl(value, referer)?.kind ?: MediaKind.UNKNOWN
                     } else MediaKind.UNKNOWN
                 }
-                if (inferred != MediaKind.UNKNOWN && value.startsWith("https://")) {
+                if (inferred != MediaKind.UNKNOWN && value.startsWith("https://") &&
+                    !(inferred == MediaKind.VIDEO && isSegmentedVideoUrl(value))) {
                     out += candidate(value, inferred, path.substringAfterLast('.'), meta ?: Meta(watermark = inherited), referer)
                 }
             }
         }
+    }
+
+    private fun isVideoContext(path: String, platform: Platform?): Boolean {
+        val base = videoContextKeys.any { path.contains(it) }
+        val specific = when (platform) {
+            Platform.XIAOHONGSHU -> listOf("video", "videoinfo", "stream", "masterurl", "backupurls")
+            Platform.KUAISHOU -> listOf("video", "mainmv", "adaptation", "representation", "manifest", "h264", "hevc")
+            Platform.WEIBO -> listOf("media_info", "stream_url", "video", "mp4")
+            Platform.BILIBILI -> listOf("video", "durl", "dash", "baseurl")
+            else -> listOf("video", "play_addr", "playurl")
+        }
+        return base || specific.any { path.contains(it) }
+    }
+
+    private fun isImageContext(path: String, platform: Platform?): Boolean {
+        val base = imageContextKeys.any { path.contains(it) }
+        val specific = when (platform) {
+            Platform.XIAOHONGSHU -> listOf("image", "imagelist", "url_default", "urldefault", "urlpre")
+            Platform.KUAISHOU -> listOf("cover", "photo", "image", "thumbnail")
+            Platform.WEIBO -> listOf("pic_infos", "image", "photo")
+            Platform.BILIBILI -> listOf("image", "dynamic", "draw")
+            else -> listOf("image", "pic", "cover")
+        }
+        return base || specific.any { path.contains(it) }
+    }
+
+    private fun isSegmentedVideoUrl(value: String): Boolean {
+        val uri = runCatching { URI(value) }.getOrNull() ?: return true
+        val path = uri.path.orEmpty().lowercase(Locale.ROOT)
+        val query = uri.rawQuery.orEmpty().lowercase(Locale.ROOT)
+        return path.endsWith(".m3u8") || path.endsWith(".mpd") ||
+            path.endsWith(".m4s") || path.endsWith(".ts") ||
+            query.contains("mime_type=application/vnd.apple.mpegurl")
     }
 
     private fun mergeMeta(obj: JSONObject, prior: Meta?, inherited: WatermarkStatus): Meta {
@@ -257,7 +305,8 @@ object CandidateExtractor {
     ) {
         val urls = linkedSetOf<String>()
         collectUrlStrings(node, urls, 0)
-        urls.filter { it.startsWith("https://") }.forEach { out += candidate(it, kind, source, meta, referer) }
+        urls.filter { it.startsWith("https://") && !(kind == MediaKind.VIDEO && isSegmentedVideoUrl(it)) }
+            .forEach { out += candidate(it, kind, source, meta, referer) }
     }
 
     private fun collectUrlStrings(node: Any?, out: MutableSet<String>, depth: Int) {

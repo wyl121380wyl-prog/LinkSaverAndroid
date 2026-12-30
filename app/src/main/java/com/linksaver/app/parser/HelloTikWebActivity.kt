@@ -392,7 +392,7 @@ class HelloTikWebActivity : ComponentActivity() {
                 runOnUiThread { status.text = "HelloTik 解析请求返回 HTTP $httpStatus，未提取下载选项。" }
                 return
             }
-            val items = HelloTikResultExtractor.extract(body, "https://www.hellotik.app/")
+            val items = HelloTikResultExtractor.extract(body, "https://www.hellotik.app/", currentPlatform)
             runOnUiThread {
                 if (items.isEmpty()) {
                     status.text = "已收到 HelloTik 解析响应，但没有识别到可直接下载的媒体地址。可能是图片/视频流或响应结构发生变化。"

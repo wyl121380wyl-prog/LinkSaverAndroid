@@ -1,5 +1,6 @@
 package com.linksaver.app
 
+import android.app.Activity
 import android.app.DownloadManager
 import android.content.ClipboardManager
 import android.net.Uri
@@ -11,6 +12,8 @@ import android.os.Build
 import android.content.pm.PackageManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
 import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.HazeState
@@ -125,6 +128,9 @@ import com.linksaver.app.download.retainExistingCandidateTaskIds
 import com.linksaver.app.parser.BilibiliNativeParser
 import com.linksaver.app.parser.DouyinNativeParser
 import com.linksaver.app.parser.HelloTikWebActivity
+import com.linksaver.app.parser.PlatformWebResolverActivity
+import org.json.JSONArray
+import org.json.JSONObject
 import com.linksaver.app.update.AppReleaseInfo
 import com.linksaver.app.update.AppUpdateManager
 import kotlinx.coroutines.Dispatchers
@@ -250,6 +256,82 @@ private fun LinkSaverApp(sharedText: String) {
     var candidateDownloadTasks by remember { mutableStateOf<Map<String, DownloadRepository.Task>>(emptyMap()) }
     var isParsing by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+
+    var pendingResolverPlatform by remember { mutableStateOf<Platform?>(null) }
+    var pendingResolverUrl by rememberSaveable { mutableStateOf("") }
+    var pendingResolverShareText by rememberSaveable { mutableStateOf("") }
+
+    val platformResolverLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        isParsing = false
+        val data = result.data
+        val rawCandidates = data?.getStringExtra(PlatformWebResolverActivity.EXTRA_CANDIDATES_JSON).orEmpty()
+        val parsedCandidates = runCatching {
+            val array = JSONArray(rawCandidates)
+            (0 until array.length()).mapNotNull { index ->
+                MediaCandidate.fromJson(array.optJSONObject(index) ?: JSONObject())
+            }
+        }.getOrDefault(emptyList())
+
+        if (result.resultCode == Activity.RESULT_OK && parsedCandidates.isNotEmpty()) {
+            resultTitle = data?.getStringExtra(PlatformWebResolverActivity.EXTRA_TITLE).orEmpty()
+            resultAuthor = data?.getStringExtra(PlatformWebResolverActivity.EXTRA_AUTHOR).orEmpty()
+            resultCoverUrl = data?.getStringExtra(PlatformWebResolverActivity.EXTRA_COVER_URL).orEmpty()
+            resultDurationMs = data?.getLongExtra(PlatformWebResolverActivity.EXTRA_DURATION_MS, -1L) ?: -1L
+            candidates = parsedCandidates
+            val message = data?.getStringExtra(PlatformWebResolverActivity.EXTRA_MESSAGE).orEmpty()
+            val errors = data?.getStringExtra(PlatformWebResolverActivity.EXTRA_ERRORS).orEmpty()
+            status = listOf(message, errors).filter { it.isNotBlank() }.joinToString("\\n")
+        } else {
+            candidates = emptyList()
+            val platform = pendingResolverPlatform
+            val failure = data?.getStringExtra(PlatformWebResolverActivity.EXTRA_MESSAGE)
+                ?: data?.getStringExtra(PlatformWebResolverActivity.EXTRA_ERROR)
+                ?: "未捕获到可直接下载的公开媒体资源。"
+            status = "${platform?.label ?: "平台"}页面请求捕获未取得可用资源：$failure 正在切换到 HelloTik 页面作为后备方案。"
+            if (platform != null && pendingResolverUrl.isNotBlank()) {
+                runCatching {
+                    context.startActivity(
+                        Intent(context, HelloTikWebActivity::class.java)
+                            .putExtra(HelloTikWebActivity.EXTRA_SHARE_URL, pendingResolverUrl)
+                            .putExtra(HelloTikWebActivity.EXTRA_SHARE_TEXT, pendingResolverShareText)
+                    )
+                }.onFailure { error ->
+                    status = "页面解析失败，且无法打开 HelloTik 后备页面：" + (error.message ?: "启动失败")
+                }
+            }
+        }
+        pendingResolverPlatform = null
+    }
+
+    val launchPlatformResolver: (Platform, String, String) -> Unit = { platform, url, shareText ->
+        pendingResolverPlatform = platform
+        pendingResolverUrl = url
+        pendingResolverShareText = shareText
+        candidates = emptyList()
+        resultTitle = ""
+        resultAuthor = ""
+        resultCoverUrl = ""
+        resultDurationMs = -1L
+        isParsing = true
+        status = "正在加载${platform.label}公开页面，并捕获页面自身的媒体请求…"
+        runCatching {
+            platformResolverLauncher.launch(
+                Intent(context, PlatformWebResolverActivity::class.java)
+                    .putExtra(PlatformWebResolverActivity.EXTRA_SHARE_TEXT, shareText)
+            )
+        }.onFailure { error ->
+            isParsing = false
+            status = "无法启动${platform.label}页面捕获：" + (error.message ?: "启动失败")
+            context.startActivity(
+                Intent(context, HelloTikWebActivity::class.java)
+                    .putExtra(HelloTikWebActivity.EXTRA_SHARE_URL, url)
+                    .putExtra(HelloTikWebActivity.EXTRA_SHARE_TEXT, shareText)
+            )
+        }
+    }
+
 
     LaunchedEffect(sharedText) {
         if (sharedText.isNotBlank()) {
@@ -473,69 +555,37 @@ private fun LinkSaverApp(sharedText: String) {
                                 resultAuthor = ""
                                 resultCoverUrl = ""
                                 resultDurationMs = -1L
-                                if (analysis.platform == Platform.BILIBILI) {
-                                    isParsing = true
-                                    status = "正在通过哔哩哔哩公开接口解析视频或图文动态…"
-                                    scope.launch {
-                                        try {
-                                            val result = BilibiliNativeParser.parse(input)
-                                            resultTitle = result.title
-                                            resultAuthor = result.author
-                                            resultCoverUrl = result.coverUrl
-                                            resultDurationMs = result.durationMs
-                                            candidates = result.candidates
-                                            status = result.message + "\n详情来源：" + result.source
-                                        } catch (error: Exception) {
-                                            candidates = emptyList()
-                                            status = error.message ?: "哔哩哔哩原生解析失败。"
-                                        } finally {
-                                            isParsing = false
-                                        }
-                                    }
-                                } else if (analysis.platform?.name == "DOUYIN") {
-                                    isParsing = true
-                                    status = "正在通过抖音公开详情接口解析作品，不打开抖音访客页面…"
-                                    scope.launch {
-                                        try {
-                                            val result = DouyinNativeParser.parse(input)
-                                            resultTitle = result.title
-                                            resultAuthor = result.author
-                                            resultCoverUrl = result.coverUrl
-                                            resultDurationMs = result.durationMs
-                                            candidates = result.candidates
-                                            status = result.message +
-                                                "\n作品 ID：" + result.awemeId +
-                                                "\n详情来源：" + result.detailEndpoint
-                                        } catch (error: Exception) {
-                                            candidates = emptyList()
-                                            val nativeFailure = error.message
-                                                ?.replace(Regex("\\s+"), " ")
-                                                ?.take(260)
-                                                .orEmpty()
-                                            status = "抖音原生详情接口未能取得作品数据" +
-                                                (if (nativeFailure.isBlank()) "。" else "：$nativeFailure。") +
-                                                "正在切换到 HelloTik 页面解析；请在页面中点击「解析视频」。"
-                                            runCatching {
-                                                context.startActivity(
-                                                    Intent(context, HelloTikWebActivity::class.java)
-                                                        .putExtra(HelloTikWebActivity.EXTRA_SHARE_URL, analysis.url.orEmpty())
-                                                        .putExtra(HelloTikWebActivity.EXTRA_SHARE_TEXT, input)
-                                                )
-                                            }.onFailure { launchError ->
-                                                status = "原生解析失败，且无法打开 HelloTik 页面：" +
-                                                    (launchError.message ?: "启动失败")
+                                when (analysis.platform) {
+                                    Platform.BILIBILI -> {
+                                        isParsing = true
+                                        status = "正在通过哔哩哔哩 WBI 公开接口解析视频或图文动态…"
+                                        scope.launch {
+                                            var fallbackStarted = false
+                                            try {
+                                                val result = BilibiliNativeParser.parse(input)
+                                                resultTitle = result.title
+                                                resultAuthor = result.author
+                                                resultCoverUrl = result.coverUrl
+                                                resultDurationMs = result.durationMs
+                                                candidates = result.candidates
+                                                status = result.message + "\\n详情来源：" + result.source
+                                            } catch (error: Exception) {
+                                                fallbackStarted = true
+                                                launchPlatformResolver(Platform.BILIBILI, analysis.url.orEmpty(), input)
+                                                status = "B站原生接口未取得资源，正在通过页面请求捕获继续解析：" +
+                                                    (error.message ?: "未知错误")
+                                            } finally {
+                                                if (!fallbackStarted) isParsing = false
                                             }
-                                        } finally {
-                                            isParsing = false
                                         }
                                     }
-                                } else {
-                                    status = "正在打开第三方平台解析页面…"
-                                    context.startActivity(
-                                        Intent(context, HelloTikWebActivity::class.java)
-                                            .putExtra(HelloTikWebActivity.EXTRA_SHARE_URL, analysis.url)
-                                            .putExtra(HelloTikWebActivity.EXTRA_SHARE_TEXT, input)
-                                    )
+                                    Platform.DOUYIN, Platform.XIAOHONGSHU, Platform.WEIBO, Platform.KUAISHOU -> {
+                                        launchPlatformResolver(analysis.platform!!, analysis.url.orEmpty(), input)
+                                    }
+                                    null -> {
+                                        candidates = emptyList()
+                                        status = analysis.message
+                                    }
                                 }
                             }
                             else -> {
@@ -544,8 +594,8 @@ private fun LinkSaverApp(sharedText: String) {
                             }
                         }
                     },
-
-                    onDownload = { candidate ->
+                    
+onDownload = { candidate ->
                         val requestUserAgent = if (
                             candidate.sourceField.startsWith("douyin.", ignoreCase = true)
                         ) DouyinNativeParser.DOWNLOAD_USER_AGENT else null

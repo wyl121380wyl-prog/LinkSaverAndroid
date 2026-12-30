@@ -93,11 +93,15 @@ object HelloTikResultExtractor {
         val imageMarkers = when (platform) {
             Platform.XIAOHONGSHU -> listOf("image", "images", "imageinfo", "image_list", "imagelist", "imageurl", "image_url", "pic", "pics", "url_default", "urldefault", "url_ori", "urlori", "origin_url", "originurl", "livephoto", "live_photo")
             Platform.KUAISHOU -> listOf("cover", "poster", "thumbnail", "thumb", "image", "img", "photo_cover", "photocover", "coverurl", "cover_url", "headurl", "head_url")
+            Platform.WEIBO -> listOf("pic", "image", "pic_infos", "photo", "thumbnail")
+            Platform.BILIBILI -> listOf("pic", "image", "images", "draw")
             else -> listOf("pic", "image", "cover", "poster", "photo", "thumbnail")
         }
         val videoMarkers = when (platform) {
             Platform.XIAOHONGSHU -> listOf("video", "videoinfo", "video_info", "playurl", "play_url", "stream", "master_url", "masterurl", "livevideo")
             Platform.KUAISHOU -> listOf("video", "videourl", "video_url", "playurl", "play_url", "mainmv", "main_mv", "manifest", "adaptation", "h264", "hevc")
+            Platform.WEIBO -> listOf("video", "media_info", "stream_url", "stream_url_hd", "mp4_hd_url", "playurl")
+            Platform.BILIBILI -> listOf("video", "durl", "dash", "baseurl", "base_url")
             else -> listOf("video", "videos", "play_addr", "playurl", "video_fullinfo")
         }
         return when {

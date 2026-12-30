@@ -16,6 +16,12 @@
         android:usesCleartextTraffic="false">
 
         <activity
+            android:name=".parser.PlatformWebResolverActivity"
+            android:exported="false"
+            android:theme="@style/Theme.LinkSaver.HiddenResolver"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
+
+        <activity
             android:name=".parser.HelloTikWebActivity"
             android:exported="false"
             android:theme="@style/Theme.LinkSaver"
