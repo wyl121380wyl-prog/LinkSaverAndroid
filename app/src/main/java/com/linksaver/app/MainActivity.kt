@@ -586,6 +586,7 @@ private fun LinkSaverApp(sharedText: String) {
         }
         }
         GlassHeader(
+            hazeState = hazeState,
             modifier = Modifier.align(Alignment.TopCenter)
         )
         val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
@@ -596,6 +597,7 @@ private fun LinkSaverApp(sharedText: String) {
             modifier = Modifier.align(Alignment.BottomCenter)
         ) {
             GlassBottomBar(
+                hazeState = hazeState,
                 selected = activeTab,
                 onSelected = { activeTab = it }
             )
