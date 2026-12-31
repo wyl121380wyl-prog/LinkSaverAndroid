@@ -434,7 +434,7 @@ object DouyinNativeParser {
                     value.has("image_list") || value.has("imageList") ||
                     value.has("image_data") || value.has("imageData") ||
                     value.has("slides") || value.has("photo_list") || value.has("photoList") ||
-                    hasImagePostCollection(value)
+                    hasImagePostCollection(value) || value.optInt("aweme_type", -1) in setOf(2, 68, 150)
                 (id == expectedId && hasMediaNode) ||
                     value.keys().asSequence().any { key ->
                         containsMatchingWork(value.opt(key), expectedId, depth + 1)
@@ -636,6 +636,7 @@ object DouyinNativeParser {
     private const val MAX_SHARE_BODY_BYTES = 768 * 1024
     private const val MAX_DETAIL_BODY_BYTES = 5 * 1024 * 1024
     private const val MAX_VIDEO_CANDIDATES = 12
+    private const val MAX_IMAGE_CANDIDATES = 80
     private const val MAX_PARALLEL_PROBES = 4
     private val REDIRECT_CODES = setOf(301, 302, 303, 307, 308)
 }
