@@ -322,8 +322,15 @@ object DouyinNativeParser {
         // Gallery posts can render on /note/ and /share/slides/ rather than /video/.
         // Inspect the first resolved page, then try the matching public share-page route.
         // We do not synthesize a_bogus / private request signatures for slidesinfo.
-        val htmlSources = mutableListOf<Pair<String, String>>()
-        if (pageHtml.isNotBlank()) htmlSources += "resolved-share-page" to pageHtml
+        if (pageHtml.isNotBlank()) {
+            for ((index, payload) in extractEmbeddedJsonPayloads(pageHtml).withIndex()) {
+                if (isValidDetailPayload(payload, awemeId)) {
+                    return DetailPayload(payload, "resolved-share-page-ssr-$index")
+                }
+            }
+        }
+
+        val alternateHtmlSources = mutableListOf<Pair<String, String>>()
         val alternatePhotoPreference = !preferPhotoPage
         val alternatePageUrls = buildSharePageUrls(awemeId, alternatePhotoPreference).take(3)
         for (pageUrl in alternatePageUrls) {
@@ -337,9 +344,9 @@ object DouyinNativeParser {
                     maxBodyBytes = MAX_SHARE_BODY_BYTES
                 )
                 if (response.status in 200..299 && response.body.isNotBlank() &&
-                    htmlSources.none { it.second == response.body }
+                    alternateHtmlSources.none { it.second == response.body }
                 ) {
-                    htmlSources += pageUrl to response.body
+                    alternateHtmlSources += pageUrl to response.body
                 } else {
                     failures += "${URL(pageUrl).host}=HTTP${response.status}/空页面"
                 }
@@ -348,7 +355,7 @@ object DouyinNativeParser {
             }
         }
         var ssrIndex = 0
-        for ((source, html) in htmlSources) {
+        for ((source, html) in alternateHtmlSources) {
             for (payload in extractEmbeddedJsonPayloads(html)) {
                 if (isValidDetailPayload(payload, awemeId)) {
                     return DetailPayload(payload, "$source-ssr-$ssrIndex")
@@ -356,7 +363,11 @@ object DouyinNativeParser {
                 ssrIndex++
             }
         }
-        failures += if (htmlSources.isEmpty()) "share-page-html=不可用" else "share-page-ssr=未包含匹配作品详情"
+        failures += if (pageHtml.isBlank() && alternateHtmlSources.isEmpty()) {
+            "share-page-html=不可用"
+        } else {
+            "share-page-ssr=未包含匹配作品详情"
+        }
 
         throw IOException(
             "作品详情解析阶段失败：${failures.distinct().joinToString("；")}。作品 ID：$awemeId。本次没有打开访客页面。"
