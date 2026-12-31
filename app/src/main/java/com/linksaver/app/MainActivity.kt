@@ -1734,112 +1734,148 @@ private fun DownloadListScreen(
     libraryMode: Boolean = false
 ) {
     val visibleTasks = if (libraryMode) tasks.filter { it.status == "已完成" } else tasks
+    val selectableTasks = visibleTasks.filter { it.status == "已完成" || it.status.startsWith("失败") }
+    var selectionMode by remember { mutableStateOf(false) }
+    var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var deleteTarget by remember { mutableStateOf<DownloadRepository.Task?>(null) }
+    var showBatchDeleteDialog by remember { mutableStateOf(false) }
     var deleteError by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(visibleTasks.map { it.id }) {
+        selectedIds = selectedIds.intersect(selectableTasks.map { it.id }.toSet())
+        if (selectedIds.isEmpty() && selectionMode) selectionMode = false
+    }
+
+    fun toggleSelection(task: DownloadRepository.Task) {
+        if (task.status != "已完成" && !task.status.startsWith("失败")) return
+        selectedIds = if (task.id in selectedIds) selectedIds - task.id else selectedIds + task.id
+        selectionMode = true
+    }
+    fun finishSelection() {
+        selectedIds = emptySet()
+        selectionMode = false
+    }
+
     Column(
         Modifier.fillMaxSize().padding(start = 16.dp, top = 98.dp, end = 16.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-            Column {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            Column(Modifier.weight(1f)) {
                 Text(title, color = Ink, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
                 Text(if (libraryMode) "已保存文件记录" else "后台下载任务与进度", color = Muted, fontSize = 11.sp)
             }
-            TextButton(onClick = onRefresh) { Text("刷新") }
+            if (selectionMode) {
+                TextButton(onClick = {
+                    selectedIds = if (selectedIds.size == selectableTasks.size) emptySet()
+                    else selectableTasks.map { it.id }.toSet()
+                }, enabled = selectableTasks.isNotEmpty()) {
+                    Text(if (selectedIds.size == selectableTasks.size) "取消全选" else "全选")
+                }
+                TextButton(onClick = { finishSelection() }) { Text("取消") }
+            } else {
+                TextButton(onClick = onRefresh) { Text("刷新") }
+                TextButton(onClick = { selectionMode = true }, enabled = selectableTasks.isNotEmpty()) { Text("多选") }
+            }
         }
+
+        if (selectionMode) {
+            Row(
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                    .background(Color.White.copy(alpha = 0.78f))
+                    .border(1.dp, Color.White, RoundedCornerShape(16.dp))
+                    .padding(horizontal = 13.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("已选择 " + selectedIds.size + " 项", color = Ink, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Text(if (libraryMode) "删除所选媒体文件及其记录" else "完成项删除文件，失败项仅删除记录", color = Muted, fontSize = 10.sp)
+                }
+                GlassFileActionButton(
+                    label = "删除 (" + selectedIds.size + ")",
+                    destructive = true,
+                    onClick = { if (selectedIds.isNotEmpty()) showBatchDeleteDialog = true }
+                )
+            }
+        }
+
         if (visibleTasks.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(if (libraryMode) "还没有已完成的本地媒体" else "还没有下载记录", color = Muted)
             }
         } else {
-            LazyColumn(
-                state = listState,
-                verticalArrangement = Arrangement.spacedBy(9.dp),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 132.dp)
-            ) {
+            LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(9.dp),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 132.dp)) {
                 items(visibleTasks, key = { it.id }) { task ->
-                    Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
-                        Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(
-                                task.title,
-                                color = Ink,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 13.sp,
-                                modifier = Modifier.fillMaxWidth(),
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(7.dp)
-                            ) {
-                                Text(
-                                    when {
-                                        task.status.startsWith("失败") -> "下载失败"
-                                        task.status == "已完成" -> "已完成"
-                                        task.status == "下载中" -> "下载中"
-                                        task.status == "等待中" -> "等待中"
-                                        else -> task.status.substringBefore("：").substringBefore(":").ifBlank { task.status }
-                                    },
-                                    color = when {
-                                        task.status.startsWith("失败") -> Color(0xFFB33A3A)
-                                        task.status == "已完成" -> Forest
-                                        else -> Color(0xFF315B9D)
-                                    },
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
+                    val selectable = task.status == "已完成" || task.status.startsWith("失败")
+                    val selected = task.id in selectedIds
+                    Card(
+                        modifier = Modifier.fillMaxWidth().then(
+                            if (selectionMode && selectable) Modifier.clickable { toggleSelection(task) } else Modifier
+                        ),
+                        colors = CardDefaults.cardColors(containerColor = if (selected) Color(0xFFEAF1FF) else Color.White)
+                    ) {
+                        Row(Modifier.fillMaxWidth().padding(13.dp), verticalAlignment = Alignment.Top,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            if (selectionMode) {
+                                Box(
+                                    modifier = Modifier.padding(top = 2.dp).size(24.dp).clip(RoundedCornerShape(12.dp))
+                                        .background(if (!selectable) Color(0xFFE9ECF3) else if (selected) Forest else Color(0xFFF2F5FB))
+                                        .border(1.dp, if (selected) Forest else Color(0xFFD1D8E6), RoundedCornerShape(12.dp)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(if (selected) "✓" else if (selectable) "" else "·", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                }
                             }
-                            if (task.status.startsWith("失败")) {
-                                val failureReason = task.status
-                                    .removePrefix("失败：")
-                                    .removePrefix("失败:")
-                                    .removePrefix("失败")
-                                    .trimStart(' ', '：', ':', '（', '(')
-                                    .trimEnd('）', ')')
-                                if (failureReason.isNotBlank()) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(task.title, color = Ink, fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
+                                    modifier = Modifier.fillMaxWidth(), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                                     Text(
-                                        failureReason,
-                                        color = Color(0xFF9D4545),
-                                        fontSize = 11.sp,
-                                        lineHeight = 16.sp,
-                                        modifier = Modifier.fillMaxWidth(),
-                                        maxLines = 3,
-                                        overflow = TextOverflow.Ellipsis
+                                        when {
+                                            task.status.startsWith("失败") -> "下载失败"
+                                            task.status == "已完成" -> "已完成"
+                                            task.status == "下载中" -> "下载中"
+                                            task.status == "等待中" -> "等待中"
+                                            else -> task.status.substringBefore("：").substringBefore(":").ifBlank { task.status }
+                                        },
+                                        color = when {
+                                            task.status.startsWith("失败") -> Color(0xFFB33A3A)
+                                            task.status == "已完成" -> Forest
+                                            else -> Color(0xFF315B9D)
+                                        }, fontSize = 10.sp, fontWeight = FontWeight.Bold
                                     )
+                                    if (selectionMode && !selectable) Text("不可批量删除", color = Muted, fontSize = 10.sp)
                                 }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.End
-                                ) {
-                                    GlassFileActionButton(
-                                        label = "删除失败任务",
-                                        destructive = true,
-                                        onClick = { deleteError = null; deleteTarget = task }
-                                    )
+                                if (task.status.startsWith("失败")) {
+                                    val failureReason = task.status.removePrefix("失败：").removePrefix("失败:")
+                                        .removePrefix("失败").trimStart(' ', '：', ':', '（', '(').trimEnd('）', ')')
+                                    if (failureReason.isNotBlank()) {
+                                        Text(failureReason, color = Color(0xFF9D4545), fontSize = 11.sp, lineHeight = 16.sp,
+                                            modifier = Modifier.fillMaxWidth(), maxLines = 3, overflow = TextOverflow.Ellipsis)
+                                    }
+                                    if (!selectionMode) {
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                            GlassFileActionButton(label = "删除失败任务", destructive = true,
+                                                onClick = { deleteError = null; deleteTarget = task })
+                                        }
+                                    }
                                 }
-                            }
-                            if (task.totalBytes > 0) {
-                                androidx.compose.material3.LinearProgressIndicator(progress = { task.progress / 100f }, modifier = Modifier.fillMaxWidth())
-                                Text("${task.progress}% · ${formatBytes(task.downloadedBytes)} / ${formatBytes(task.totalBytes)}", color = Muted, fontSize = 10.sp)
-                            }
-                            if (task.status == "已完成" && task.localUri != null) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(9.dp, Alignment.End),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    GlassFileActionButton(
-                                        label = "打开文件",
-                                        onClick = { repository.openTask(task) }
-                                    )
-                                    GlassFileActionButton(
-                                        label = "删除文件",
-                                        destructive = true,
-                                        onClick = { deleteError = null; deleteTarget = task }
-                                    )
+                                if (task.totalBytes > 0) {
+                                    androidx.compose.material3.LinearProgressIndicator(
+                                        progress = { task.progress / 100f }, modifier = Modifier.fillMaxWidth())
+                                    Text(task.progress.toString() + "% · " + formatBytes(task.downloadedBytes) + " / " + formatBytes(task.totalBytes),
+                                        color = Muted, fontSize = 10.sp)
+                                }
+                                if (task.status == "已完成" && task.localUri != null && !selectionMode) {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp, Alignment.End),
+                                        verticalAlignment = Alignment.CenterVertically) {
+                                        GlassFileActionButton(label = "打开文件", onClick = { repository.openTask(task) })
+                                        GlassFileActionButton(label = "删除文件", destructive = true,
+                                            onClick = { deleteError = null; deleteTarget = task })
+                                    }
                                 }
                             }
                         }
@@ -1849,59 +1885,81 @@ private fun DownloadListScreen(
         }
     }
 
+    if (showBatchDeleteDialog) {
+        val selectedTasks = visibleTasks.filter { it.id in selectedIds }
+        val completedCount = selectedTasks.count { it.status == "已完成" }
+        val failedCount = selectedTasks.count { it.status.startsWith("失败") }
+        AlertDialog(
+            onDismissRequest = { showBatchDeleteDialog = false },
+            title = { Text("批量删除 " + selectedTasks.size + " 项？", color = Ink, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Text("将删除 " + completedCount + " 个本地媒体文件及其记录。", color = Muted)
+                    if (failedCount > 0) Text("另将移除 " + failedCount + " 条失败任务记录，不会删除其他设备文件。", color = Muted)
+                    Text("此操作无法撤销。", color = Color(0xFFB33A3A), fontSize = 12.sp)
+                }
+            },
+            confirmButton = {
+                GlassFileActionButton(label = "确认删除", destructive = true, onClick = {
+                    var successCount = 0
+                    var failedCountActual = 0
+                    selectedTasks.forEach { task ->
+                        val deleted = if (task.status.startsWith("失败")) repository.deleteFailedTask(task)
+                        else repository.deleteTask(task)
+                        if (deleted) successCount++ else failedCountActual++
+                    }
+                    showBatchDeleteDialog = false
+                    finishSelection()
+                    onRefresh()
+                    deleteError = if (failedCountActual > 0)
+                        "已删除 " + successCount + " 项，另有 " + failedCountActual + " 项删除失败。请刷新后检查。"
+                    else null
+                })
+            },
+            dismissButton = { GlassFileActionButton(label = "取消", onClick = { showBatchDeleteDialog = false }) },
+            containerColor = Color(0xFFF7F9FF), shape = RoundedCornerShape(24.dp)
+        )
+    }
+
     deleteTarget?.let { task ->
         val failedTask = task.status.startsWith("失败")
         AlertDialog(
             onDismissRequest = { deleteTarget = null },
-            title = {
-                Text(
-                    if (failedTask) "删除失败任务？" else "删除本地文件？",
-                    color = Ink,
-                    fontWeight = FontWeight.Bold
-                )
-            },
+            title = { Text(if (failedTask) "删除失败任务？" else "删除本地文件？", color = Ink, fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        if (failedTask) "将从下载记录中移除此失败任务，不会删除设备上的其他文件。"
-                        else "将从设备存储中永久删除：",
-                        color = Muted
-                    )
+                    Text(if (failedTask) "将从下载记录中移除此失败任务，不会删除设备上的其他文件。"
+                        else "将从设备存储中永久删除：", color = Muted)
                     Text(task.title, color = Ink, fontWeight = FontWeight.SemiBold)
-                    Text(
-                        if (failedTask) "删除后该失败记录不会再显示。"
-                        else "删除后无法通过 LinkSaver 恢复。",
-                        color = Muted,
-                        fontSize = 12.sp
-                    )
+                    Text(if (failedTask) "删除后该失败记录不会再显示。" else "删除后无法通过 LinkSaver 恢复。", color = Muted, fontSize = 12.sp)
                     deleteError?.let { Text(it, color = Color(0xFFB33A3A), fontSize = 12.sp) }
                 }
             },
             confirmButton = {
-                GlassFileActionButton(
-                    label = "确认删除",
-                    destructive = true,
-                    onClick = {
-                        val deleted = if (failedTask) {
-                            repository.deleteFailedTask(task)
-                        } else {
-                            repository.deleteTask(task)
-                        }
-                        if (deleted) {
-                            deleteTarget = null
-                            onRefresh()
-                        } else {
-                            deleteError = "删除失败，文件可能已被移动、删除或系统拒绝访问。"
-                            onRefresh()
-                        }
+                GlassFileActionButton(label = "确认删除", destructive = true, onClick = {
+                    val deleted = if (failedTask) repository.deleteFailedTask(task) else repository.deleteTask(task)
+                    if (deleted) {
+                        deleteTarget = null
+                        deleteError = null
+                        onRefresh()
+                    } else {
+                        deleteError = "删除失败，文件可能已被移动、删除或系统拒绝访问。"
+                        onRefresh()
                     }
-                )
+                })
             },
-            dismissButton = {
-                GlassFileActionButton(label = "取消", onClick = { deleteTarget = null })
-            },
-            containerColor = Color(0xFFF7F9FF),
-            shape = RoundedCornerShape(24.dp)
+            dismissButton = { GlassFileActionButton(label = "取消", onClick = { deleteTarget = null }) },
+            containerColor = Color(0xFFF7F9FF), shape = RoundedCornerShape(24.dp)
+        )
+    }
+
+    deleteError?.let { message ->
+        AlertDialog(
+            onDismissRequest = { deleteError = null },
+            title = { Text("删除结果", color = Ink, fontWeight = FontWeight.Bold) },
+            text = { Text(message, color = Muted) },
+            confirmButton = { GlassFileActionButton(label = "知道了", onClick = { deleteError = null }) },
+            containerColor = Color(0xFFF7F9FF), shape = RoundedCornerShape(24.dp)
         )
     }
 }
