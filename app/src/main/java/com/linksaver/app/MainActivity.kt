@@ -1841,7 +1841,7 @@ private fun DownloadListScreen(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Box(
-                                        modifier = Modifier.size(25.dp).clip(CircleShape)
+                                        modifier = Modifier.size(25.dp).clip(androidx.compose.foundation.shape.CircleShape)
                                             .background(
                                                 when {
                                                     !selectable -> Color(0xFFE8EBF1)
@@ -1852,19 +1852,14 @@ private fun DownloadListScreen(
                                             .border(
                                                 width = if (selected) 0.dp else 1.5.dp,
                                                 color = if (!selectable) Color(0xFFD5DAE4) else Color(0xFF9AA8BE),
-                                                shape = CircleShape
+                                                shape = androidx.compose.foundation.shape.CircleShape
                                             ),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         if (selected) {
-                                            Icon(
-                                                imageVector = Icons.Default.Check,
-                                                contentDescription = "已选中",
-                                                tint = Color.White,
-                                                modifier = Modifier.size(17.dp)
-                                            )
+                                            Text("✓", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
                                         } else if (!selectable) {
-                                            Box(Modifier.size(5.dp).clip(CircleShape).background(Color(0xFFB8C0CD)))
+                                            Box(Modifier.size(5.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Color(0xFFB8C0CD)))
                                         }
                                     }
                                 }
