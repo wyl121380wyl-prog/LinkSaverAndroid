@@ -109,6 +109,7 @@ object DouyinNativeParser {
         val imageCandidates = extracted.filter { it.kind == MediaKind.IMAGE }
             .distinctBy { it.url }
             .take(MAX_IMAGE_CANDIDATES)
+            .take(MAX_IMAGE_CANDIDATES)
         val probedImages = coroutineScope {
             val semaphore = Semaphore(MAX_PARALLEL_PROBES)
             imageCandidates.map { candidate ->
