@@ -83,7 +83,8 @@ object DouyinMediaExtractor {
                 val displayUrls = collectDirectImageUrls(
                     image.opt("url_list") ?: image.opt("urlList") ?: image.opt("UrlList") ?: image
                 )
-                val imageUrl = (downloadUrls + displayUrls).distinct().firstOrNull()
+                val imageUrls = (downloadUrls + displayUrls).distinct()
+                val imageUrl = imageUrls.firstOrNull()
                 if (imageUrl != null) {
                     output += MediaCandidate(
                         url = imageUrl,
@@ -92,7 +93,8 @@ object DouyinMediaExtractor {
                         width = image.optPositiveInt("width"),
                         height = image.optPositiveInt("height"),
                         watermark = watermarkOf(image) ?: inheritedWatermark,
-                        referer = referer
+                        referer = referer,
+                        fallbackUrls = imageUrls.drop(1).take(8)
                     )
                 }
 
@@ -436,21 +438,22 @@ object DouyinMediaExtractor {
         output: MutableList<MediaCandidate>
     ) {
         val kbps = bitrate?.let { if (it > 100_000) (it / 1000).toInt() else it.toInt() }
-        urls.distinct().forEach { url ->
-            val effectiveWatermark = watermarkOfUrl(url) ?: watermark
-            output += MediaCandidate(
-                url = url,
-                kind = kind,
-                sourceField = source,
-                width = width,
-                height = height,
-                bitrateKbps = kbps,
-                codec = codec,
-                hasAudio = audio,
-                watermark = effectiveWatermark,
-                referer = referer
-            )
-        }
+        val distinctUrls = urls.distinct()
+        val primaryUrl = distinctUrls.firstOrNull() ?: return
+        val effectiveWatermark = watermarkOfUrl(primaryUrl) ?: watermark
+        output += MediaCandidate(
+            url = primaryUrl,
+            kind = kind,
+            sourceField = source,
+            width = width,
+            height = height,
+            bitrateKbps = kbps,
+            codec = codec,
+            hasAudio = audio,
+            watermark = effectiveWatermark,
+            referer = referer,
+            fallbackUrls = distinctUrls.drop(1).take(8)
+        )
     }
 
     /**
