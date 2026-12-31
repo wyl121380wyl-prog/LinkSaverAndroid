@@ -34,7 +34,14 @@ object DouyinMediaExtractor {
             ?: video?.optJSONObject("dynamic_cover")
         val firstImage = imageEntries(detail).firstOrNull()
         val coverUrl = firstRawUrl(cover?.opt("url_list") ?: cover?.opt("urlList") ?: cover)
-            ?: firstImage?.let { firstRawUrl(it.opt("url_list") ?: it.opt("urlList") ?: it) }
+            ?: firstImage?.let { image ->
+                firstRawUrl(
+                    image.opt("download_url_list") ?: image.opt("downloadUrlList")
+                        ?: image.opt("url_list") ?: image.opt("urlList")
+                        ?: image.opt("display_image") ?: image.opt("displayImage")
+                        ?: image.opt("origin_image") ?: image.opt("originImage") ?: image
+                )
+            }
         val duration = video?.optPositiveLong("duration")
         return JSONObject().apply {
             put("title", detail.optString("desc").takeIf { it.isNotBlank() } ?: JSONObject.NULL)
@@ -80,9 +87,20 @@ object DouyinMediaExtractor {
                 val downloadUrls = collectDirectImageUrls(
                     image.opt("download_url_list") ?: image.opt("downloadUrlList")
                 )
-                val displayUrls = collectDirectImageUrls(
-                    image.opt("url_list") ?: image.opt("urlList") ?: image.opt("UrlList") ?: image
-                )
+                val displayUrls = listOf(
+                    image.opt("url_list"),
+                    image.opt("urlList"),
+                    image.opt("UrlList"),
+                    image.opt("display_image"),
+                    image.opt("displayImage"),
+                    image.opt("origin_image"),
+                    image.opt("originImage"),
+                    image.opt("large_image"),
+                    image.opt("largeImage"),
+                    image.opt("image_url"),
+                    image.opt("imageUrl"),
+                    image
+                ).flatMap(::collectDirectImageUrls).distinct()
                 val imageUrls = (downloadUrls + displayUrls).distinct()
                 val imageUrl = imageUrls.firstOrNull()
                 if (imageUrl != null) {
@@ -228,32 +246,114 @@ object DouyinMediaExtractor {
         referer: String?,
         output: MutableList<MediaCandidate>
     ) {
-        val liveVideo = image.optJSONObject("video") ?: return
-        val width = liveVideo.optPositiveInt("width")
-        val height = liveVideo.optPositiveInt("height")
-        val codec = liveVideo.optNonBlankString("codec") ?: liveVideo.optNonBlankString("codec_type")
-        val hasAudio = liveVideo.optNullableBoolean("has_audio") ?: liveVideo.optNullableBoolean("hasAudio")
-        val bitRates = liveVideo.optJSONArray("bit_rate")
-            ?: liveVideo.optJSONArray("bitRate")
-            ?: liveVideo.optJSONArray("bitRateList")
+        // Different Douyin clients/page bridges expose the same Live Photo clip under
+        // different names. Some fields hold a complete video object; others hold the
+        // play-address object itself. Normalize these public shapes before extraction.
+        val liveSources = mutableListOf<Pair<String, JSONObject>>()
+        listOf("video", "video_play_addr", "videoPlayAddr", "live_photo", "livePhoto").forEach { key ->
+            val value = image.opt(key)
+            val normalized = when (value) {
+                is JSONObject -> value.optJSONObject("video") ?: value.optJSONObject("live_video")
+                    ?: value.optJSONObject("liveVideo") ?: value
+                is JSONArray -> JSONObject().put("playAddr", value)
+                is String -> JSONObject().put("playApi", value)
+                else -> null
+            }
+            if (normalized != null) liveSources += key to normalized
+        }
 
-        // Live Photo bridge responses commonly use playAddr: [{src: URL}],
-        // while app detail responses can use play_addr.url_list or playApi.
-        val rootFields = listOf(
-            "playAddr" to liveVideo.opt("playAddr"),
-            "play_addr" to liveVideo.opt("play_addr"),
-            "play_addr_h264" to liveVideo.opt("play_addr_h264"),
-            "play_addr_bytevc1" to liveVideo.opt("play_addr_bytevc1"),
-            "play_addr_lowbr" to liveVideo.opt("play_addr_lowbr"),
-            "playApi" to liveVideo.opt("playApi"),
-            "play_api" to liveVideo.opt("play_api")
-        )
-        rootFields.forEach { (field, value) ->
-            val urls = collectDirectUrls(value)
-            if (urls.isNotEmpty()) {
+        liveSources.distinctBy { it.second.toString() }.forEach { (sourceName, liveVideo) ->
+            val width = liveVideo.optPositiveInt("width")
+            val height = liveVideo.optPositiveInt("height")
+            val codec = liveVideo.optNonBlankString("codec") ?: liveVideo.optNonBlankString("codec_type")
+            val hasAudio = liveVideo.optNullableBoolean("has_audio") ?: liveVideo.optNullableBoolean("hasAudio")
+            val bitRates = liveVideo.optJSONArray("bit_rate")
+                ?: liveVideo.optJSONArray("bitRate")
+                ?: liveVideo.optJSONArray("bitRateList")
+
+            val directAddressObject = liveVideo.takeIf {
+                !it.has("cover") && !it.has("origin_cover") && !it.has("dynamic_cover") &&
+                    !it.has("video") && !it.has("bit_rate") && !it.has("bitRate") &&
+                    !it.has("bitRateList")
+            }
+            val rootFields = listOf(
+                "playAddr" to liveVideo.opt("playAddr"),
+                "play_addr" to liveVideo.opt("play_addr"),
+                "play_addr_h264" to liveVideo.opt("play_addr_h264"),
+                "play_addr_bytevc1" to liveVideo.opt("play_addr_bytevc1"),
+                "play_addr_lowbr" to liveVideo.opt("play_addr_lowbr"),
+                "playApi" to liveVideo.opt("playApi"),
+                "play_api" to liveVideo.opt("play_api"),
+                "direct" to directAddressObject
+            )
+            rootFields.forEach { (field, value) ->
+                val urls = collectDirectUrls(value)
+                if (urls.isNotEmpty()) {
+                    addAddress(
+                        urls = urls,
+                        source = "douyin.images[$imageIndex].$sourceName.$field",
+                        bitrate = liveVideo.optPositiveLong("bit_rate") ?: liveVideo.optPositiveLong("bitRate"),
+                        width = width,
+                        height = height,
+                        codec = codec,
+                        audio = hasAudio,
+                        watermark = watermarkOf(liveVideo) ?: inheritedWatermark,
+                        referer = referer,
+                        kind = MediaKind.VIDEO,
+                        output = output
+                    )
+                }
+            }
+
+            if (bitRates != null) {
+                for (rateIndex in 0 until bitRates.length()) {
+                    val rate = bitRates.optJSONObject(rateIndex) ?: continue
+                    val fields = listOf(
+                        "play_addr" to rate.opt("play_addr"),
+                        "playAddr" to rate.opt("playAddr"),
+                        "play_addr_h264" to rate.opt("play_addr_h264"),
+                        "play_addr_bytevc1" to rate.opt("play_addr_bytevc1"),
+                        "play_addr_lowbr" to rate.opt("play_addr_lowbr"),
+                        "playApi" to rate.opt("playApi"),
+                        "play_api" to rate.opt("play_api"),
+                        "direct" to rate
+                    )
+                    fields.forEach { (field, value) ->
+                        val urls = collectDirectUrls(value)
+                        if (urls.isNotEmpty()) {
+                            addAddress(
+                                urls = urls,
+                                source = "douyin.images[$imageIndex].$sourceName.bit_rate[$rateIndex].$field",
+                                bitrate = rate.optPositiveLong("bit_rate") ?: rate.optPositiveLong("bitRate"),
+                                width = rate.optPositiveInt("width") ?: width,
+                                height = rate.optPositiveInt("height") ?: height,
+                                codec = rate.optNonBlankString("codec") ?: codec,
+                                audio = rate.optNullableBoolean("has_audio") ?: hasAudio,
+                                watermark = watermarkOf(rate) ?: watermarkOf(liveVideo) ?: inheritedWatermark,
+                                referer = referer,
+                                kind = MediaKind.VIDEO,
+                                output = output
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Some app responses provide only a video identifier rather than a URL.
+            val playAddress = liveVideo.optJSONObject("play_addr")
+            val playAddrArray = liveVideo.optJSONArray("playAddr")
+            val videoId = sequenceOf(
+                playAddress?.optString("uri").orEmpty(),
+                playAddrArray?.optJSONObject(0)?.optString("uri").orEmpty(),
+                liveVideo.optString("uri").orEmpty()
+            ).firstOrNull { it.matches(Regex("[A-Za-z0-9_-]{8,128}")) }
+
+            if (videoId != null) {
+                val encodedId = URLEncoder.encode(videoId, StandardCharsets.UTF_8.name())
+                val playbackUrl = "https://aweme.snssdk.com/aweme/v1/play/?video_id=$encodedId&ratio=1080p&line=0"
                 addAddress(
-                    urls = urls,
-                    source = "douyin.images[$imageIndex].video.$field",
+                    urls = listOf(playbackUrl),
+                    source = "douyin.images[$imageIndex].$sourceName.play_addr.uri",
                     bitrate = liveVideo.optPositiveLong("bit_rate") ?: liveVideo.optPositiveLong("bitRate"),
                     width = width,
                     height = height,
@@ -266,67 +366,6 @@ object DouyinMediaExtractor {
                 )
             }
         }
-
-        if (bitRates != null) {
-            for (rateIndex in 0 until bitRates.length()) {
-                val rate = bitRates.optJSONObject(rateIndex) ?: continue
-                val fields = listOf(
-                    "play_addr" to rate.opt("play_addr"),
-                    "playAddr" to rate.opt("playAddr"),
-                    "play_addr_h264" to rate.opt("play_addr_h264"),
-                    "play_addr_bytevc1" to rate.opt("play_addr_bytevc1"),
-                    "play_addr_lowbr" to rate.opt("play_addr_lowbr"),
-                    "playApi" to rate.opt("playApi"),
-                    "play_api" to rate.opt("play_api")
-                )
-                fields.forEach { (field, value) ->
-                    val urls = collectDirectUrls(value)
-                    if (urls.isNotEmpty()) {
-                        addAddress(
-                            urls = urls,
-                            source = "douyin.images[$imageIndex].video.bit_rate[$rateIndex].$field",
-                            bitrate = rate.optPositiveLong("bit_rate") ?: rate.optPositiveLong("bitRate"),
-                            width = rate.optPositiveInt("width") ?: width,
-                            height = rate.optPositiveInt("height") ?: height,
-                            codec = rate.optNonBlankString("codec") ?: codec,
-                            audio = rate.optNullableBoolean("has_audio") ?: hasAudio,
-                            watermark = watermarkOf(rate) ?: watermarkOf(liveVideo) ?: inheritedWatermark,
-                            referer = referer,
-                            kind = MediaKind.VIDEO,
-                            output = output
-                        )
-                    }
-                }
-            }
-        }
-
-        // Some API shapes provide only a playback URI, not a URL list.
-        // Resolve that public media identifier through Douyin's standard play endpoint.
-        val playAddress = liveVideo.optJSONObject("play_addr")
-        val playAddrArray = liveVideo.optJSONArray("playAddr")
-        val videoId = sequenceOf(
-            playAddress?.optString("uri").orEmpty(),
-            playAddrArray?.optJSONObject(0)?.optString("uri").orEmpty(),
-            liveVideo.optString("uri").orEmpty()
-        ).firstOrNull { it.matches(Regex("[A-Za-z0-9_-]{8,128}")) }
-
-        if (videoId != null) {
-            val encodedId = URLEncoder.encode(videoId, StandardCharsets.UTF_8.name())
-            val playbackUrl = "https://aweme.snssdk.com/aweme/v1/play/?video_id=$encodedId&ratio=1080p&line=0"
-            addAddress(
-                urls = listOf(playbackUrl),
-                source = "douyin.images[$imageIndex].video.play_addr.uri",
-                bitrate = liveVideo.optPositiveLong("bit_rate") ?: liveVideo.optPositiveLong("bitRate"),
-                width = width,
-                height = height,
-                codec = codec,
-                audio = hasAudio,
-                watermark = watermarkOf(liveVideo) ?: inheritedWatermark,
-                referer = referer,
-                kind = MediaKind.VIDEO,
-                output = output
-            )
-        }
     }
 
     private fun imageEntries(detail: JSONObject): List<JSONObject> {
@@ -335,8 +374,11 @@ object DouyinMediaExtractor {
             detail.optJSONArray("image_list"),
             detail.optJSONArray("imageList"),
             detail.optJSONArray("image_data"),
+            detail.optJSONArray("imageData"),
             detail.optJSONObject("image_post_info")?.optJSONArray("images"),
-            detail.optJSONObject("imagePostInfo")?.optJSONArray("images")
+            detail.optJSONObject("imagePostInfo")?.optJSONArray("images"),
+            detail.optJSONObject("image_info")?.optJSONArray("images"),
+            detail.optJSONObject("imageInfo")?.optJSONArray("images")
         )
         val entries = arrays.flatMap { array ->
             (0 until array.length()).mapNotNull { array.optJSONObject(it) }
@@ -362,7 +404,11 @@ object DouyinMediaExtractor {
                 }
                 is JSONArray -> for (i in 0 until node.length()) visit(node.opt(i), depth + 1)
                 is JSONObject -> {
-                    listOf("url_list", "urlList", "UrlList", "url", "uri", "src").forEach { key ->
+                    listOf(
+                        "url_list", "urlList", "UrlList", "url", "uri", "src",
+                        "display_image", "displayImage", "origin_image", "originImage",
+                        "large_image", "largeImage", "image_url", "imageUrl"
+                    ).forEach { key ->
                         if (node.has(key)) visit(node.opt(key), depth + 1)
                     }
                 }
@@ -384,7 +430,12 @@ object DouyinMediaExtractor {
                     value.optJSONArray("images") != null ||
                     value.optJSONArray("image_list") != null ||
                     value.optJSONArray("imageList") != null ||
-                    value.optJSONObject("image_post_info")?.optJSONArray("images") != null
+                    value.optJSONArray("image_data") != null ||
+                    value.optJSONArray("imageData") != null ||
+                    value.optJSONObject("image_post_info")?.optJSONArray("images") != null ||
+                    value.optJSONObject("imagePostInfo")?.optJSONArray("images") != null ||
+                    value.optJSONObject("image_info")?.optJSONArray("images") != null ||
+                    value.optJSONObject("imageInfo")?.optJSONArray("images") != null
                 if (hasMediaNode && (value.has("aweme_id") || value.has("item_id") || value.has("desc"))) {
                     output.add(value)
                 }
