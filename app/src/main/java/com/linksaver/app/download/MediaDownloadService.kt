@@ -8,6 +8,8 @@ import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.net.Uri
+import android.webkit.CookieManager
+import java.net.URI
 import android.os.Build
 import android.os.Environment
 import android.os.IBinder
@@ -154,6 +156,7 @@ class MediaDownloadService : Service() {
         var currentUrl = initialUrl
         val originalHost = URL(initialUrl).host.lowercase()
         var activeConnection: HttpsURLConnection? = null
+        var completeRangeLength: Long? = null
         var redirects = 0
 
         while (true) {
@@ -166,12 +169,30 @@ class MediaDownloadService : Service() {
             nextConnection.useCaches = false
             nextConnection.requestMethod = "GET"
             nextConnection.setRequestProperty("User-Agent", task.userAgent)
-            nextConnection.setRequestProperty("Accept", "*/*")
+            val taskKind = runCatching { MediaKind.valueOf(task.kind) }.getOrDefault(MediaKind.UNKNOWN)
+            nextConnection.setRequestProperty(
+                "Accept",
+                when (taskKind) {
+                    MediaKind.IMAGE -> "image/avif,image/webp,image/apng,image/*,*/*;q=0.8"
+                    MediaKind.VIDEO -> "video/*,application/octet-stream;q=0.9,*/*;q=0.8"
+                    MediaKind.AUDIO -> "audio/*,application/octet-stream;q=0.9,*/*;q=0.8"
+                    MediaKind.UNKNOWN -> "*/*"
+                }
+            )
             nextConnection.setRequestProperty("Accept-Encoding", "identity")
-            task.referer?.let { nextConnection.setRequestProperty("Referer", it) }
-            if (URL(currentUrl).host.equals(originalHost, true)) {
-                task.cookie?.let { nextConnection.setRequestProperty("Cookie", it) }
+            task.referer?.let { referer ->
+                nextConnection.setRequestProperty("Referer", referer)
+                val origin = runCatching {
+                    URI(referer).let { "${it.scheme}://${it.authority}" }
+                }.getOrNull()
+                if (!origin.isNullOrBlank()) nextConnection.setRequestProperty("Origin", origin)
             }
+            // Query the WebView cookie jar for each mirror/redirect host instead of
+            // reusing a cookie captured for a different CDN hostname.
+            val currentHostCookie = runCatching { CookieManager.getInstance().getCookie(currentUrl) }
+                .getOrNull()?.takeIf { it.isNotBlank() }
+            val cookie = currentHostCookie ?: if (URL(currentUrl).host.equals(originalHost, true)) task.cookie else null
+            cookie?.let { nextConnection.setRequestProperty("Cookie", it) }
 
             val response = nextConnection.responseCode
             if (response in REDIRECT_CODES) {
@@ -192,8 +213,14 @@ class MediaDownloadService : Service() {
                 throw IOException(DownloadHttpErrors.message(response, detail))
             }
             if (response == 206) {
-                nextConnection.disconnect()
-                throw IOException("服务器只返回了部分媒体内容（HTTP 206），不能作为完整文件保存")
+                completeRangeLength = MediaResponseValidator.completeContentRangeLength(
+                    nextConnection.getHeaderField("Content-Range"),
+                    nextConnection.contentLengthLong
+                )
+                if (completeRangeLength == null) {
+                    nextConnection.disconnect()
+                    throw IOException("服务器只返回了部分媒体内容（HTTP 206），Content-Range 不是从头到尾的完整文件")
+                }
             }
             activeConnection = nextConnection
             break
@@ -203,7 +230,6 @@ class MediaDownloadService : Service() {
         try {
             val rawMime = connection.contentType?.substringBefore(';')?.trim()
                 ?.takeIf { it.isNotBlank() }
-            val mime = rawMime ?: task.mimeType
             val input = connection.inputStream.buffered()
             val prefix = ByteArray(32)
             var prefixSize = 0
@@ -223,8 +249,11 @@ class MediaDownloadService : Service() {
                 throw error
             }
 
-            val total = connection.contentLengthLong.coerceAtLeast(0L)
-            val destination = createDestination(task, mime)
+            val mime = MediaResponseValidator.sniffMime(prefix.copyOf(prefixSize))
+                ?: rawMime ?: task.mimeType
+            val fileName = fileNameForMime(task.fileName, mime)
+            val total = (completeRangeLength ?: connection.contentLengthLong).coerceAtLeast(0L)
+            val destination = createDestination(task, mime, fileName)
             try {
                 var downloaded = 0L
                 var lastUpdate = SystemClock.elapsedRealtime()
@@ -260,6 +289,7 @@ class MediaDownloadService : Service() {
                     throw IOException("媒体文件未完整下载：实际收到 $downloaded 字节，预期 $total 字节")
                 }
                 destination.finish()
+                repository.updateDownloadedMetadata(task.id, mime, fileName)
                 repository.updateTask(
                     task.id,
                     DownloadRepository.STATUS_SUCCEEDED,
@@ -285,7 +315,25 @@ class MediaDownloadService : Service() {
         }
     }
 
-    private fun createDestination(task: StoredMediaTask, mimeType: String): Destination {
+    private fun fileNameForMime(original: String, mimeType: String): String {
+        val extension = when (mimeType.substringBefore(';').trim().lowercase()) {
+            "image/jpeg", "image/jpg" -> ".jpg"
+            "image/png" -> ".png"
+            "image/webp" -> ".webp"
+            "image/gif" -> ".gif"
+            "image/avif" -> ".avif"
+            "image/heic", "image/heif" -> ".heic"
+            "image/tiff" -> ".tiff"
+            "image/bmp" -> ".bmp"
+            else -> return original
+        }
+        val currentExtension = original.substringAfterLast('.', "").lowercase()
+        if (currentExtension == extension.removePrefix(".")) return original
+        val base = original.substringBeforeLast('.', original)
+        return base + extension
+    }
+
+    private fun createDestination(task: StoredMediaTask, mimeType: String, fileName: String): Destination {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val collection = when (task.kind) {
                 "IMAGE" -> MediaStore.Images.Media.EXTERNAL_CONTENT_URI
@@ -298,7 +346,7 @@ class MediaDownloadService : Service() {
                 else -> Environment.DIRECTORY_MOVIES
             } + "/LinkSaver"
             val values = ContentValues().apply {
-                put(MediaStore.MediaColumns.DISPLAY_NAME, task.fileName)
+                put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
                 put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
                 put(MediaStore.MediaColumns.RELATIVE_PATH, directory)
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
@@ -327,7 +375,7 @@ class MediaDownloadService : Service() {
             ?: throw IOException("设备没有可用的外部存储目录")
         val directory = File(root, "LinkSaver")
         if (!directory.exists() && !directory.mkdirs()) throw IOException("无法创建下载目录")
-        val file = uniqueFile(directory, task.fileName)
+        val file = uniqueFile(directory, fileName)
         val output = FileOutputStream(file)
         val contentUri = FileProvider.getUriForFile(
             this,
