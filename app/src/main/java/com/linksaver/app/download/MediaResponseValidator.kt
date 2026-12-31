@@ -44,8 +44,8 @@ internal object MediaResponseValidator {
         if (prefix.size >= 3 && ascii.substring(0, 3) == "ID3") return "audio/mpeg"
         if (prefix.size >= 12 && ascii.substring(4, 8) == "ftyp") {
             return when (ascii.substring(8, 12)) {
-                "avif", "avis", "mif1", "msf1" -> "image/avif"
-                "heic", "heix", "hevc", "hevx" -> "image/heic"
+                "avif", "avis" -> "image/avif"
+                "mif1", "msf1", "heic", "heix", "hevc", "hevx" -> "image/heic"
                 "M4A ", "M4B " -> "audio/mp4"
                 else -> "video/mp4"
             }
