@@ -438,7 +438,7 @@ class PlatformWebResolverActivity : ComponentActivity() {
                 rawVideoCandidates.map { candidate ->
                     async(Dispatchers.IO) {
                         semaphore.withPermit {
-                            DouyinMediaProbe.verify(
+                            DouyinMediaProbe.verifyWithFallbacks(
                                 candidate = candidate,
                                 referer = candidate.referer ?: mediaReferer,
                                 userAgent = probeUserAgent
