@@ -93,7 +93,7 @@ object DouyinNativeParser {
             videoCandidates.map { candidate ->
                 async(Dispatchers.IO) {
                     semaphore.withPermit {
-                        DouyinMediaProbe.verify(
+                        DouyinMediaProbe.verifyWithFallbacks(
                             candidate = candidate,
                             referer = "https://www.douyin.com/",
                             userAgent = DESKTOP_USER_AGENT
@@ -371,7 +371,12 @@ object DouyinNativeParser {
                     .map { value.optString(it) }
                     .firstOrNull { it.isNotBlank() && it != "null" }
                 val hasMediaNode = value.has("video") || value.has("images") ||
-                    value.has("image_list") || value.has("imageList")
+                    value.has("image_list") || value.has("imageList") ||
+                    value.has("image_data") || value.has("imageData") ||
+                    value.optJSONObject("image_post_info")?.optJSONArray("images") != null ||
+                    value.optJSONObject("imagePostInfo")?.optJSONArray("images") != null ||
+                    value.optJSONObject("image_info")?.optJSONArray("images") != null ||
+                    value.optJSONObject("imageInfo")?.optJSONArray("images") != null
                 (id == expectedId && hasMediaNode) ||
                     value.keys().asSequence().any { key ->
                         containsMatchingWork(value.opt(key), expectedId, depth + 1)
