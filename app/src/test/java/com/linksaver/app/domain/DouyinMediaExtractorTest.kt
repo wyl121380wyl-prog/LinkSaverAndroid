@@ -41,6 +41,35 @@ class DouyinMediaExtractorTest {
 
 
     @Test
+    fun keepsAlternatePlaybackHostsAsFallbacksForTheSameQuality() {
+        val payload = """
+            {
+              "aweme_detail": {
+                "video": {
+                  "bit_rate": [
+                    {
+                      "bit_rate": 4200000,
+                      "play_addr": {
+                        "url_list": [
+                          "https://cdn-a.example.org/video.mp4",
+                          "https://cdn-b.example.org/video.mp4"
+                        ]
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+        """.trimIndent()
+
+        val candidates = DouyinMediaExtractor.fromPayload(payload)
+
+        assertEquals(1, candidates.size)
+        assertEquals("https://cdn-a.example.org/video.mp4", candidates.single().url)
+        assertEquals(listOf("https://cdn-b.example.org/video.mp4"), candidates.single().fallbackUrls)
+    }
+
+    @Test
     fun extractsPlayAddrSrcAndAlternateCodecPlaybackFields() {
         val payload = """
             {
@@ -344,6 +373,10 @@ class DouyinMediaExtractorTest {
         assertEquals(2, candidates.size)
         assertTrue(candidates.all { it.kind == MediaKind.IMAGE })
         assertEquals("https://cdn.example.org/photo-1-download.jpg?token=public", candidates[0].url)
+        assertEquals(
+            listOf("https://cdn.example.org/photo-1.jpg?image=1"),
+            candidates[0].fallbackUrls
+        )
         assertEquals(".jpg", candidates[0].fileExtension)
         assertEquals("https://cdn.example.org/photo-2.webp", candidates[1].url)
         assertEquals("我有一身倔犟的脾气", metadata.getString("title"))
