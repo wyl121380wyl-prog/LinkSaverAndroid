@@ -253,6 +253,17 @@ class DownloadRepository(private val context: Context) {
         }
     }
 
+    internal fun updateDownloadedMetadata(id: String, mimeType: String, fileName: String) {
+        val raw = prefs.getString(TASK_PREFIX + id, null) ?: return
+        runCatching {
+            val record = JSONObject(raw)
+            record.put("mimeType", mimeType)
+            record.put("fileName", fileName)
+            record.put("title", fileName)
+            prefs.edit().putString(TASK_PREFIX + id, record.toString()).apply()
+        }
+    }
+
     internal fun validateUrlForRedirect(raw: String) {
         validateCandidateUrl(raw)
     }
@@ -355,7 +366,7 @@ class DownloadRepository(private val context: Context) {
         private const val KEY_IDS = "ids"
         private const val TASK_PREFIX = "task_"
         private const val MAX_TASKS = 100
-        private val IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp", "gif", "avif", "bmp")
+        private val IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp", "gif", "avif", "heic", "heif", "tif", "tiff", "bmp")
         private val AUDIO_EXTENSIONS = setOf("mp3", "m4a", "aac", "ogg", "opus", "wav", "flac")
     }
 }
