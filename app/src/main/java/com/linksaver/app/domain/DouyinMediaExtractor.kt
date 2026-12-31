@@ -440,7 +440,10 @@ object DouyinMediaExtractor {
         val kbps = bitrate?.let { if (it > 100_000) (it / 1000).toInt() else it.toInt() }
         val distinctUrls = urls.distinct()
         val primaryUrl = distinctUrls.firstOrNull() ?: return
-        val effectiveWatermark = watermarkOfUrl(primaryUrl) ?: watermark
+        // A failover URL is the same quality candidate, so only retain a watermark
+        // label when every mirror carries compatible explicit evidence.
+        val watermarkSignals = distinctUrls.map { watermarkOfUrl(it) ?: watermark }.distinct()
+        val effectiveWatermark = watermarkSignals.singleOrNull() ?: WatermarkStatus.UNKNOWN
         output += MediaCandidate(
             url = primaryUrl,
             kind = kind,
