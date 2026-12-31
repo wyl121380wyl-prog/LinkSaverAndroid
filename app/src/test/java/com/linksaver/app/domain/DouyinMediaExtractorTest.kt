@@ -70,6 +70,38 @@ class DouyinMediaExtractorTest {
     }
 
     @Test
+    fun canPromoteAWorkingMirrorAndKeepRemainingDownloadFallbacks() {
+        val candidate = MediaCandidate(
+            url = "https://cdn-a.example.org/video.mp4",
+            kind = MediaKind.VIDEO,
+            sourceField = "douyin.bit_rate.play_addr",
+            fallbackUrls = listOf(
+                "https://cdn-b.example.org/video.mp4",
+                "https://cdn-c.example.org/video.mp4"
+            )
+        )
+
+        val promoted = candidate.withPrimaryUrl("https://cdn-b.example.org/video.mp4")!!
+
+        assertEquals("https://cdn-b.example.org/video.mp4", promoted.url)
+        assertEquals(
+            listOf(
+                "https://cdn-a.example.org/video.mp4",
+                "https://cdn-c.example.org/video.mp4"
+            ),
+            promoted.fallbackUrls
+        )
+        assertEquals(
+            listOf(
+                "https://cdn-a.example.org/video.mp4",
+                "https://cdn-b.example.org/video.mp4",
+                "https://cdn-c.example.org/video.mp4"
+            ),
+            candidate.urlsInPriorityOrder
+        )
+    }
+
+    @Test
     fun serializesFallbackUrlsWithMediaCandidates() {
         val candidate = MediaCandidate(
             url = "https://cdn-a.example.org/photo.jpg",

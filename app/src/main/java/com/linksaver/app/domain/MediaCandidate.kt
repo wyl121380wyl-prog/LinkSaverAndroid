@@ -26,6 +26,17 @@ data class MediaCandidate(
     val referer: String? = null,
     val fallbackUrls: List<String> = emptyList()
 ) {
+    /** Ordered public mirrors for one media resource / one quality level. */
+    val urlsInPriorityOrder: List<String>
+        get() = (listOf(url) + fallbackUrls).distinct().take(9)
+
+    /** Reorders one of this candidate's known mirrors as the primary URL. */
+    fun withPrimaryUrl(primaryUrl: String): MediaCandidate? {
+        val urls = urlsInPriorityOrder
+        if (primaryUrl !in urls) return null
+        return copy(url = primaryUrl, fallbackUrls = urls.filterNot { it == primaryUrl })
+    }
+
     val shortSide: Int? get() = if (width != null && height != null) minOf(width, height) else null
     val resolutionLabel: String get() = shortSide?.let { "${it}p" } ?: "分辨率未知"
     val fileExtension: String get() {

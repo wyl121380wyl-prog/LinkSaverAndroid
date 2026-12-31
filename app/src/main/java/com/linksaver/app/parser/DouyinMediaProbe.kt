@@ -24,6 +24,56 @@ object DouyinMediaProbe {
         val failure: String?
     )
 
+    /**
+     * A play_addr can contain several CDN mirrors for the same quality.
+     * Check every mirror before declaring that quality unavailable. Keep the
+     * successful URL first and preserve the other mirrors for download failover.
+     */
+    fun verifyWithFallbacks(
+        candidate: MediaCandidate,
+        referer: String = "https://www.douyin.com/",
+        userAgent: String
+    ): Result = verifyMirrors(candidate) { mirrorCandidate ->
+        verify(
+            candidate = mirrorCandidate,
+            referer = referer,
+            userAgent = userAgent
+        )
+    }
+
+    internal fun verifyMirrors(
+        candidate: MediaCandidate,
+        verifyMirror: (MediaCandidate) -> Result
+    ): Result {
+        val mirrors = candidate.urlsInPriorityOrder
+        var lastResult: Result? = null
+        val failures = mutableListOf<String>()
+
+        for (mirror in mirrors) {
+            val mirrorCandidate = candidate.withPrimaryUrl(mirror)
+                ?.copy(fallbackUrls = emptyList())
+                ?: continue
+            val result = verifyMirror(mirrorCandidate)
+            if (result.candidate != null) {
+                val remainingMirrors = mirrors.filterNot { it == mirror }
+                return result.copy(
+                    candidate = result.candidate.copy(fallbackUrls = remainingMirrors)
+                )
+            }
+
+            val host = runCatching { URL(mirror).host }.getOrDefault("unknown")
+            failures += "$host: HTTP ${result.httpStatus ?: "-"}, ${result.contentType ?: "未知类型"}, ${result.failure ?: "探测失败"}"
+            lastResult = result
+        }
+
+        val failed = lastResult ?: Result(null, null, null, null, "NO_VALID_PLAYBACK_URL")
+        return if (mirrors.size > 1) {
+            failed.copy(failure = "ALL_MIRRORS_FAILED: " + failures.joinToString(" | ").take(220))
+        } else {
+            failed
+        }
+    }
+
     fun verify(
         candidate: MediaCandidate,
         referer: String = "https://www.douyin.com/",
