@@ -524,8 +524,14 @@ class PlatformWebResolverActivity : ComponentActivity() {
                 put("errors", JSONArray(errors.take(20)))
             }
             val finalMessage = when {
-                finalCandidates.isNotEmpty() ->
-                    "${currentPlatform?.label ?: "平台"}页面请求捕获完成：视频 ${videoCount} 项（已验证），图片 ${imageCount} 张，音频 ${audioCount} 项。"
+                finalCandidates.isNotEmpty() -> {
+                    val videoSummary = when {
+                        videoCount > 0 -> "视频 ${videoCount} 项（已通过媒体内容检查）"
+                        rawVideoCandidates.isNotEmpty() -> "视频 0 项（当前 ${rawVideoCandidates.size} 个候选均未通过媒体内容检查）"
+                        else -> "视频 0 项（未捕获到可验证的视频地址）"
+                    }
+                    "${currentPlatform?.label ?: "平台"}页面请求捕获完成：${videoSummary}，图片 ${imageCount} 张，音频 ${audioCount} 项。"
+                }
                 jsonResponses == 0 ->
                     "没有捕获到${currentPlatform?.label ?: "平台"}作品详情请求。可能是页面验证未完成、页面结构变化或网络限制。"
                 rawVideoCandidates.isNotEmpty() ->
