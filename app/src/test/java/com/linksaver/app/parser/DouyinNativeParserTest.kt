@@ -202,6 +202,45 @@ class DouyinNativeParserTest {
     }
 
     @Test
+    fun acceptsGalleryPayloadWithNestedImagePostInfoImageList() {
+        val body = """
+            {
+              "status_code": 0,
+              "aweme_detail": {
+                "aweme_id": "$workId",
+                "aweme_type": 68,
+                "desc": "gallery image_list",
+                "image_post_info": {
+                  "image_list": [
+                    {"display_image": {"url_list": ["https://cdn.example.org/gallery-1.webp"]}},
+                    {"download_url_list": ["https://cdn.example.org/gallery-2.jpg"]}
+                  ]
+                }
+              }
+            }
+        """.trimIndent()
+
+        assertTrue(DouyinNativeParser.isValidDetailPayload(body, workId))
+    }
+
+    @Test
+    fun rejectsGalleryMetadataWhenNoDirectMediaUrlExists() {
+        val body = """
+            {
+              "status_code": 0,
+              "aweme_detail": {
+                "aweme_id": "$workId",
+                "aweme_type": 68,
+                "desc": "gallery without public resource address",
+                "image_post_info": {"images": [{"clip_type": 5}]}
+              }
+            }
+        """.trimIndent()
+
+        assertFalse(DouyinNativeParser.isValidDetailPayload(body, workId))
+    }
+
+    @Test
     fun rejectsMalformedAwemeIdWhenBuildingEndpoints() {
         assertTrue(runCatching {
             DouyinNativeParser.buildWebDetailUrl("not-an-id")
