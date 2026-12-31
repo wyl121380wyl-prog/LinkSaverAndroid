@@ -9,6 +9,21 @@ class DouyinNativeParserTest {
     private val workId = "7553109643430530319"
 
     @Test
+    fun recognizesDouyinNoteAndSlidesUrlsAsPhotoPages() {
+        assertTrue(DouyinNativeParser.isPhotoPageUrl("https://www.douyin.com/note/$workId"))
+        assertTrue(DouyinNativeParser.isPhotoPageUrl("https://www.iesdouyin.com/share/slides/$workId/"))
+        assertFalse(DouyinNativeParser.isPhotoPageUrl("https://www.douyin.com/video/$workId"))
+    }
+
+    @Test
+    fun prefersSlidesAndNotePagesForGalleryWorks() {
+        val urls = DouyinNativeParser.buildSharePageUrls(workId, preferPhotoPage = true)
+        assertTrue(urls.first().contains("/share/slides/$workId"))
+        assertTrue(urls[1].contains("/note/$workId"))
+        assertTrue(urls.any { it.contains("/video/$workId") })
+    }
+
+    @Test
     fun extractsAwemeIdFromShareVideoPath() {
         assertEquals(
             workId,
