@@ -33,6 +33,17 @@ object DouyinMediaProbe {
         candidate: MediaCandidate,
         referer: String = "https://www.douyin.com/",
         userAgent: String
+    ): Result = verifyMirrors(candidate) { mirrorCandidate ->
+        verify(
+            candidate = mirrorCandidate,
+            referer = referer,
+            userAgent = userAgent
+        )
+    }
+
+    internal fun verifyMirrors(
+        candidate: MediaCandidate,
+        verifyMirror: (MediaCandidate) -> Result
     ): Result {
         val mirrors = candidate.urlsInPriorityOrder
         var lastResult: Result? = null
@@ -42,11 +53,7 @@ object DouyinMediaProbe {
             val mirrorCandidate = candidate.withPrimaryUrl(mirror)
                 ?.copy(fallbackUrls = emptyList())
                 ?: continue
-            val result = verify(
-                candidate = mirrorCandidate,
-                referer = referer,
-                userAgent = userAgent
-            )
+            val result = verifyMirror(mirrorCandidate)
             if (result.candidate != null) {
                 val remainingMirrors = mirrors.filterNot { it == mirror }
                 return result.copy(
