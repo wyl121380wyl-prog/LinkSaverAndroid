@@ -18,8 +18,8 @@ android {
         applicationId = "com.linksaver.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 45
-        versionName = "1.5.19"
+        versionCode = 46
+        versionName = "1.5.20"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
