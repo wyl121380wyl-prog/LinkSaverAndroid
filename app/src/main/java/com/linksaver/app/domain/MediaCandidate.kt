@@ -23,7 +23,8 @@ data class MediaCandidate(
     val codec: String? = null,
     val hasAudio: Boolean? = null,
     val watermark: WatermarkStatus = WatermarkStatus.UNKNOWN,
-    val referer: String? = null
+    val referer: String? = null,
+    val fallbackUrls: List<String> = emptyList()
 ) {
     val shortSide: Int? get() = if (width != null && height != null) minOf(width, height) else null
     val resolutionLabel: String get() = shortSide?.let { "${it}p" } ?: "分辨率未知"
@@ -65,6 +66,7 @@ data class MediaCandidate(
         put("bitrateKbps", bitrateKbps ?: JSONObject.NULL); put("fps", fps ?: JSONObject.NULL)
         put("codec", codec ?: JSONObject.NULL); put("hasAudio", hasAudio ?: JSONObject.NULL)
         put("watermark", watermark.name); put("referer", referer ?: JSONObject.NULL)
+        put("fallbackUrls", JSONArray(fallbackUrls))
     }
 
     companion object {
@@ -80,7 +82,12 @@ data class MediaCandidate(
                 codec = json.optString("codec").takeIf { it.isNotBlank() && it != "null" },
                 hasAudio = json.optBooleanOrNull("hasAudio"),
                 watermark = runCatching { WatermarkStatus.valueOf(json.optString("watermark", "UNKNOWN")) }.getOrDefault(WatermarkStatus.UNKNOWN),
-                referer = json.optString("referer").takeIf { it.isNotBlank() && it != "null" }
+                referer = json.optString("referer").takeIf { it.isNotBlank() && it != "null" },
+                fallbackUrls = json.optJSONArray("fallbackUrls")?.let { array ->
+                    (0 until array.length()).mapNotNull { index ->
+                        array.optString(index).takeIf { it.startsWith("https://", ignoreCase = true) }
+                    }.distinct().take(8)
+                }.orEmpty()
             )
         }.getOrNull()
 
