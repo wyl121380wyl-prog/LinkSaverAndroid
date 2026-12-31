@@ -121,7 +121,7 @@ object DouyinNativeParser {
                     semaphore.withPermit {
                         DouyinMediaProbe.verifyImageWithFallbacks(
                             candidate = candidate,
-                            referer = "https://www.douyin.com/",
+                            referer = workReferer,
                             userAgent = DESKTOP_USER_AGENT
                         )
                     }
