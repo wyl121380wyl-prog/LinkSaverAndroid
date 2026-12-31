@@ -131,7 +131,7 @@ class MediaDownloadService : Service() {
         for ((index, candidateUrl) in candidateUrls.withIndex()) {
             if (index > 0) {
                 repository.updateTask(task.id, DownloadRepository.STATUS_RUNNING, 0, 0L, 0L)
-                updateNotification(task.title, 0L, 0L, true, "主地址不可用，正在尝试备用媒体地址（\${index}/\${candidateUrls.lastIndex}）")
+                updateNotification(task.title, 0L, 0L, true, "主地址不可用，正在尝试备用媒体地址（${index}/${candidateUrls.lastIndex}）")
             }
             try {
                 downloadFromUrl(task, candidateUrl)
@@ -140,12 +140,12 @@ class MediaDownloadService : Service() {
                 throw cancelled
             } catch (error: Exception) {
                 val host = runCatching { URL(candidateUrl).host }.getOrDefault("unknown")
-                failures += "$host：\${error.message ?: error.javaClass.simpleName}"
+                failures += "$host：${error.message ?: error.javaClass.simpleName}"
             }
         }
 
         throw IOException(
-            "主媒体地址及 \${(candidateUrls.size - 1).coerceAtLeast(0)} 个备用地址均不可用：" +
+            "主媒体地址及 ${(candidateUrls.size - 1).coerceAtLeast(0)} 个备用地址均不可用：" +
                 failures.joinToString("；").take(220)
         )
     }
