@@ -149,7 +149,7 @@ object DouyinMediaProbe {
         val webp = prefix.size >= 12 &&
             text.substring(0, 4) == "RIFF" && text.substring(8, 12) == "WEBP"
         val bmp = text.startsWith("BM")
-        val tiff = text.startsWith("II*\\u0000") || text.startsWith("MM\\u0000*")
+        val tiff = text.startsWith("II*\u0000") || text.startsWith("MM\u0000*")
         val isoImage = prefix.size >= 12 && text.substring(4, 8) == "ftyp" &&
             text.substring(8, 12) in setOf("avif", "avis", "mif1", "msf1", "heic", "heix", "hevc", "hevx")
         val knownSignature = jpeg || png || gif || webp || bmp || tiff || isoImage
