@@ -1,6 +1,7 @@
 package com.linksaver.app.download
 
 import com.linksaver.app.domain.MediaKind
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
 import java.io.IOException
