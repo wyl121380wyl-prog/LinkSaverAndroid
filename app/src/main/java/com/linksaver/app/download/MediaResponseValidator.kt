@@ -40,6 +40,7 @@ internal object MediaResponseValidator {
             return "image/webp"
         }
         if (ascii.startsWith("BM")) return "image/bmp"
+        if (ascii.startsWith("II*\\u0000") || ascii.startsWith("MM\\u0000*")) return "image/tiff"
         if (prefix.size >= 4 && ascii.substring(0, 4) == "fLaC") return "audio/flac"
         if (prefix.size >= 3 && ascii.substring(0, 3) == "ID3") return "audio/mpeg"
         if (prefix.size >= 12 && ascii.substring(4, 8) == "ftyp") {
@@ -96,7 +97,10 @@ internal object MediaResponseValidator {
         if (startsWith(bytes, 0, byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A))) return MediaKind.IMAGE
         if (asciiAt(bytes, 0, 6) in setOf("GIF87a", "GIF89a")) return MediaKind.IMAGE
         if (asciiAt(bytes, 0, 4) == "RIFF" && asciiAt(bytes, 8, 4) == "WEBP") return MediaKind.IMAGE
-        if (asciiAt(bytes, 0, 2) == "BM") return MediaKind.IMAGE
+        if (asciiAt(bytes, 0, 2) == "BM" ||
+            asciiAt(bytes, 0, 4) == "II*\\u0000" ||
+            asciiAt(bytes, 0, 4) == "MM\\u0000*"
+        ) return MediaKind.IMAGE
 
         if (asciiAt(bytes, 0, 4) == "fLaC" || asciiAt(bytes, 0, 4) == "OggS" ||
             asciiAt(bytes, 0, 3) == "ID3" ||
