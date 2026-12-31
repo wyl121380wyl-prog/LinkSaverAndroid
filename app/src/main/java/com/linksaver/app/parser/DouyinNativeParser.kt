@@ -80,9 +80,14 @@ object DouyinNativeParser {
         }
 
         val metadata = DouyinMediaExtractor.metadataFromPayload(fetched.body) ?: JSONObject()
+        val workReferer = if (resolved.isPhotoPage) {
+            "https://www.douyin.com/note/${resolved.awemeId}"
+        } else {
+            "https://www.douyin.com/video/${resolved.awemeId}"
+        }
         val extracted = DouyinMediaExtractor.fromPayload(
             fetched.body,
-            "https://www.douyin.com/"
+            workReferer
         )
         val videoCandidates = extracted
             .filter { it.kind == MediaKind.VIDEO }
@@ -96,7 +101,7 @@ object DouyinNativeParser {
                     semaphore.withPermit {
                         DouyinMediaProbe.verifyWithFallbacks(
                             candidate = candidate,
-                            referer = "https://www.douyin.com/",
+                            referer = workReferer,
                             userAgent = DESKTOP_USER_AGENT
                         )
                     }
@@ -332,7 +337,7 @@ object DouyinNativeParser {
 
         val alternateHtmlSources = mutableListOf<Pair<String, String>>()
         val alternatePhotoPreference = !preferPhotoPage
-        val alternatePageUrls = buildSharePageUrls(awemeId, alternatePhotoPreference).take(3)
+        val alternatePageUrls = buildSharePageUrls(awemeId, alternatePhotoPreference)
         for (pageUrl in alternatePageUrls) {
             try {
                 val response = request(
@@ -429,9 +434,10 @@ object DouyinNativeParser {
         if (!matchingWork) return false
 
         val normalized = root.toString()
-        val metadata = DouyinMediaExtractor.metadataFromPayload(normalized)
+        // A detail payload without any direct media URL is not a usable parse result.
+        // Reject it so the parser continues to the public page SSR fallbacks.
         val candidates = DouyinMediaExtractor.fromPayload(normalized)
-        return metadata != null || candidates.isNotEmpty()
+        return candidates.isNotEmpty()
     }
 
     private fun containsMatchingWork(value: Any?, expectedId: String, depth: Int): Boolean {
