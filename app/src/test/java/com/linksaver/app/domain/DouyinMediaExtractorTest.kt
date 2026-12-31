@@ -455,6 +455,73 @@ class DouyinMediaExtractorTest {
     }
 
 
+
+    @Test
+    fun extractsLivePhotoFromAlternatePublicImageVideoFields() {
+        val payload = """
+            {
+              "aweme_detail": {
+                "aweme_id": "7724639445991925369",
+                "images": [
+                  {
+                    "url_list": ["https://cdn.example.org/still-1.jpg"],
+                    "clip_type": 5,
+                    "video_play_addr": {
+                      "url_list": ["https://cdn.example.org/live-alias-1.mp4"]
+                    }
+                  },
+                  {
+                    "url_list": ["https://cdn.example.org/still-2.jpg"],
+                    "live_photo": {
+                      "play_addr": {
+                        "url_list": ["https://cdn.example.org/live-alias-2.mp4"]
+                      }
+                    }
+                  },
+                  {
+                    "url_list": ["https://cdn.example.org/still-3.jpg"],
+                    "videoPlayAddr": [
+                      {"src": "https://cdn.example.org/live-alias-3.mp4"}
+                    ]
+                  }
+                ],
+                "video": {}
+              }
+            }
+        """.trimIndent()
+
+        val candidates = DouyinMediaExtractor.fromPayload(payload)
+        val imageCandidates = candidates.filter { it.kind == MediaKind.IMAGE }
+        val liveCandidates = candidates.filter { it.kind == MediaKind.VIDEO }
+
+        assertEquals(3, imageCandidates.size)
+        assertEquals(3, liveCandidates.size)
+        assertTrue(liveCandidates.any { it.url == "https://cdn.example.org/live-alias-1.mp4" })
+        assertTrue(liveCandidates.any { it.url == "https://cdn.example.org/live-alias-2.mp4" })
+        assertTrue(liveCandidates.any { it.url == "https://cdn.example.org/live-alias-3.mp4" })
+    }
+
+    @Test
+    fun extractsFullSizeImageUrlsFromDisplayAndOriginImageObjects() {
+        val payload = """
+            {
+              "aweme_detail": {
+                "images": [
+                  {
+                    "display_image": {"url_list": ["https://cdn.example.org/display.jpg"]},
+                    "origin_image": {"url_list": ["https://cdn.example.org/original.jpg"]}
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+
+        val candidate = DouyinMediaExtractor.fromPayload(payload).single { it.kind == MediaKind.IMAGE }
+
+        assertEquals("https://cdn.example.org/display.jpg", candidate.url)
+        assertEquals(listOf("https://cdn.example.org/original.jpg"), candidate.fallbackUrls)
+    }
+
     @Test
     fun extractsLivePhotoVideoNestedInsideImagePlayAddr() {
         val payload = """
