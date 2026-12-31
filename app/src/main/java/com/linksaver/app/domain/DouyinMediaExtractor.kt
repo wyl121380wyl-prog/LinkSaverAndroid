@@ -259,7 +259,12 @@ object DouyinMediaExtractor {
             val value = image.opt(key)
             val normalized = when (value) {
                 is JSONObject -> value.optJSONObject("video") ?: value.optJSONObject("live_video")
-                    ?: value.optJSONObject("liveVideo") ?: value
+                    ?: value.optJSONObject("liveVideo")
+                    ?: value.optJSONObject("video_info")
+                    ?: value.optJSONObject("videoInfo")
+                    ?: value.optJSONObject("live_photo_video")
+                    ?: value.optJSONObject("livePhotoVideo")
+                    ?: value
                 is JSONArray -> JSONObject().put("playAddr", value)
                 is String -> JSONObject().put("playApi", value)
                 else -> null
@@ -432,7 +437,8 @@ object DouyinMediaExtractor {
                     listOf(
                         "url_list", "urlList", "UrlList", "url", "uri", "src",
                         "display_image", "displayImage", "origin_image", "originImage",
-                        "large_image", "largeImage", "image_url", "imageUrl"
+                        "large_image", "largeImage", "image_url", "imageUrl",
+                        "url_default", "urlDefault", "url_pre", "urlPre"
                     ).forEach { key ->
                         if (node.has(key)) visit(node.opt(key), depth + 1)
                     }
