@@ -90,7 +90,8 @@ object DouyinMediaProbe {
             connection.setRequestProperty("Referer", referer)
             connection.setRequestProperty("Accept", "image/avif,image/webp,image/apng,image/*,*/*;q=0.8")
             connection.setRequestProperty("Accept-Encoding", "identity")
-            connection.setRequestProperty("Range", "bytes=0-63")
+            // Read only the leading bytes and close the stream; omitting Range avoids
+            // CDNs that reject Range requests for otherwise downloadable image URLs.
 
             val status = connection.responseCode
             val contentType = connection.contentType
