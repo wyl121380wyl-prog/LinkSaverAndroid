@@ -271,6 +271,11 @@ object DouyinMediaExtractor {
                 ?: liveVideo.optJSONArray("bitRate")
                 ?: liveVideo.optJSONArray("bitRateList")
 
+            val directAddressObject = liveVideo.takeIf {
+                !it.has("cover") && !it.has("origin_cover") && !it.has("dynamic_cover") &&
+                    !it.has("video") && !it.has("bit_rate") && !it.has("bitRate") &&
+                    !it.has("bitRateList")
+            }
             val rootFields = listOf(
                 "playAddr" to liveVideo.opt("playAddr"),
                 "play_addr" to liveVideo.opt("play_addr"),
@@ -279,7 +284,7 @@ object DouyinMediaExtractor {
                 "play_addr_lowbr" to liveVideo.opt("play_addr_lowbr"),
                 "playApi" to liveVideo.opt("playApi"),
                 "play_api" to liveVideo.opt("play_api"),
-                "direct" to liveVideo
+                "direct" to directAddressObject
             )
             rootFields.forEach { (field, value) ->
                 val urls = collectDirectUrls(value)
