@@ -10,6 +10,59 @@ import org.junit.Test
 
 class DouyinMediaProbeTest {
     @Test
+    fun recognizesImageSignaturesEvenWhenCdnUsesGenericBinaryMime() {
+        val jpeg = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0x00)
+        val png = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
+        val webp = "RIFF0000WEBP".toByteArray(Charsets.US_ASCII)
+
+        assertTrue(DouyinMediaProbe.isImageResponse("application/octet-stream", jpeg))
+        assertTrue(DouyinMediaProbe.isImageResponse(null, png))
+        assertTrue(DouyinMediaProbe.isImageResponse("application/octet-stream", webp))
+        assertFalse(
+            DouyinMediaProbe.isImageResponse(
+                "application/octet-stream",
+                "<html>access denied</html>".toByteArray()
+            )
+        )
+        assertFalse(
+            DouyinMediaProbe.isImageResponse(
+                "application/json",
+                jpeg
+            )
+        )
+    }
+
+    @Test
+    fun imageProbePromotesAWorkingCdnMirrorAndRetainsOtherMirrors() {
+        val candidate = MediaCandidate(
+            url = "https://cdn-a.example.org/photo.jpg",
+            kind = MediaKind.IMAGE,
+            sourceField = "douyin.images[0]",
+            fallbackUrls = listOf("https://cdn-b.example.org/photo.jpg", "https://cdn-c.example.org/photo.jpg")
+        )
+        val attempted = mutableListOf<String>()
+
+        val result = DouyinMediaProbe.verifyImageMirrors(candidate) { mirror ->
+            attempted += mirror.url
+            if (mirror.url == "https://cdn-b.example.org/photo.jpg") {
+                DouyinMediaProbe.Result(mirror, 206, "image/jpeg", "cdn-b.example.org", null)
+            } else {
+                DouyinMediaProbe.Result(null, 403, "text/html", null, "HTTP_403")
+            }
+        }
+
+        assertEquals(
+            listOf("https://cdn-a.example.org/photo.jpg", "https://cdn-b.example.org/photo.jpg"),
+            attempted
+        )
+        assertEquals("https://cdn-b.example.org/photo.jpg", result.candidate?.url)
+        assertEquals(
+            listOf("https://cdn-a.example.org/photo.jpg", "https://cdn-c.example.org/photo.jpg"),
+            result.candidate?.fallbackUrls
+        )
+    }
+
+    @Test
     fun probesBackupMirrorsUntilOneReturnsVideoAndPreservesOtherMirrors() {
         val candidate = MediaCandidate(
             url = "https://cdn-a.example.org/video.mp4",

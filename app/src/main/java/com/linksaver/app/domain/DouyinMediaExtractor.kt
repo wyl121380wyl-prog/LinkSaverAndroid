@@ -251,11 +251,20 @@ object DouyinMediaExtractor {
         // different names. Some fields hold a complete video object; others hold the
         // play-address object itself. Normalize these public shapes before extraction.
         val liveSources = mutableListOf<Pair<String, JSONObject>>()
-        listOf("video", "video_play_addr", "videoPlayAddr", "live_photo", "livePhoto").forEach { key ->
+        listOf(
+            "video", "video_play_addr", "videoPlayAddr",
+            "live_photo", "livePhoto", "live_photo_info", "livePhotoInfo",
+            "video_info", "videoInfo"
+        ).forEach { key ->
             val value = image.opt(key)
             val normalized = when (value) {
                 is JSONObject -> value.optJSONObject("video") ?: value.optJSONObject("live_video")
-                    ?: value.optJSONObject("liveVideo") ?: value
+                    ?: value.optJSONObject("liveVideo")
+                    ?: value.optJSONObject("video_info")
+                    ?: value.optJSONObject("videoInfo")
+                    ?: value.optJSONObject("live_photo_video")
+                    ?: value.optJSONObject("livePhotoVideo")
+                    ?: value
                 is JSONArray -> JSONObject().put("playAddr", value)
                 is String -> JSONObject().put("playApi", value)
                 else -> null
@@ -346,14 +355,20 @@ object DouyinMediaExtractor {
             val videoId = sequenceOf(
                 playAddress?.optString("uri").orEmpty(),
                 playAddrArray?.optJSONObject(0)?.optString("uri").orEmpty(),
+                liveVideo.optString("video_id").orEmpty(),
+                liveVideo.optString("videoId").orEmpty(),
                 liveVideo.optString("uri").orEmpty()
             ).firstOrNull { it.matches(Regex("[A-Za-z0-9_-]{8,128}")) }
 
             if (videoId != null) {
                 val encodedId = URLEncoder.encode(videoId, StandardCharsets.UTF_8.name())
-                val playbackUrl = "https://aweme.snssdk.com/aweme/v1/play/?video_id=$encodedId&ratio=1080p&line=0"
+                // Prefer the standard/default stream first. The quality-specific public
+                // play URLs are retained as fallbacks in case a particular ratio is absent.
+                val playbackUrls = listOf("default", "1080p", "720p", "480p").map { ratio ->
+                    "https://aweme.snssdk.com/aweme/v1/play/?video_id=$encodedId&ratio=$ratio&line=0"
+                }
                 addAddress(
-                    urls = listOf(playbackUrl),
+                    urls = playbackUrls,
                     source = "douyin.images[$imageIndex].$sourceName.play_addr.uri",
                     bitrate = liveVideo.optPositiveLong("bit_rate") ?: liveVideo.optPositiveLong("bitRate"),
                     width = width,
@@ -370,20 +385,30 @@ object DouyinMediaExtractor {
     }
 
     private fun imageEntries(detail: JSONObject): List<JSONObject> {
+        val containers = listOf("image_post_info", "imagePostInfo", "image_info", "imageInfo")
+            .mapNotNull(detail::optJSONObject)
         val arrays = listOfNotNull(
             detail.optJSONArray("images"),
             detail.optJSONArray("image_list"),
             detail.optJSONArray("imageList"),
             detail.optJSONArray("image_data"),
             detail.optJSONArray("imageData"),
-            detail.optJSONObject("image_post_info")?.optJSONArray("images"),
-            detail.optJSONObject("imagePostInfo")?.optJSONArray("images"),
-            detail.optJSONObject("image_info")?.optJSONArray("images"),
-            detail.optJSONObject("imageInfo")?.optJSONArray("images")
-        )
-        val entries = arrays.flatMap { array ->
-            (0 until array.length()).mapNotNull { array.optJSONObject(it) }
+            detail.optJSONArray("slides"),
+            detail.optJSONArray("photo_list"),
+            detail.optJSONArray("photoList")
+        ) + containers.flatMap { container ->
+            listOf("images", "image_list", "imageList", "image_data", "imageData", "slides")
+                .mapNotNull(container::optJSONArray)
         }
+        val entries = arrays.flatMap { array ->
+            (0 until array.length()).mapNotNull { index ->
+                when (val item = array.opt(index)) {
+                    is JSONObject -> item
+                    is String -> JSONObject().put("url", item)
+                    else -> null
+                }
+            }
+        }.distinctBy { it.toString() }
         if (entries.isNotEmpty()) return entries
         return listOfNotNull(
             detail.optJSONObject("images"),
@@ -391,6 +416,10 @@ object DouyinMediaExtractor {
             detail.optJSONObject("imageList")
         )
     }
+
+    private fun hasImageEntries(detail: JSONObject): Boolean =
+        imageEntries(detail).isNotEmpty() ||
+            (detail.optInt("aweme_type", -1) in setOf(2, 68, 150))
 
     private fun collectDirectImageUrls(value: Any?): List<String> {
         val result = linkedSetOf<String>()
@@ -408,7 +437,8 @@ object DouyinMediaExtractor {
                     listOf(
                         "url_list", "urlList", "UrlList", "url", "uri", "src",
                         "display_image", "displayImage", "origin_image", "originImage",
-                        "large_image", "largeImage", "image_url", "imageUrl"
+                        "large_image", "largeImage", "image_url", "imageUrl",
+                        "url_default", "urlDefault", "url_pre", "urlPre"
                     ).forEach { key ->
                         if (node.has(key)) visit(node.opt(key), depth + 1)
                     }
@@ -433,10 +463,16 @@ object DouyinMediaExtractor {
                     value.optJSONArray("imageList") != null ||
                     value.optJSONArray("image_data") != null ||
                     value.optJSONArray("imageData") != null ||
-                    value.optJSONObject("image_post_info")?.optJSONArray("images") != null ||
-                    value.optJSONObject("imagePostInfo")?.optJSONArray("images") != null ||
-                    value.optJSONObject("image_info")?.optJSONArray("images") != null ||
-                    value.optJSONObject("imageInfo")?.optJSONArray("images") != null
+                    value.optJSONArray("slides") != null ||
+                    value.optJSONArray("photo_list") != null ||
+                    value.optJSONArray("photoList") != null ||
+                    listOf("image_post_info", "imagePostInfo", "image_info", "imageInfo")
+                        .mapNotNull(value::optJSONObject)
+                        .any { container ->
+                            listOf("images", "image_list", "imageList", "image_data", "imageData", "slides")
+                                .any { container.optJSONArray(it) != null }
+                        } ||
+                    value.optInt("aweme_type", -1) in setOf(2, 68, 150)
                 if (hasMediaNode && (value.has("aweme_id") || value.has("item_id") || value.has("desc"))) {
                     output.add(value)
                 }

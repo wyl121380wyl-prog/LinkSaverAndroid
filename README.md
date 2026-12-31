@@ -10,7 +10,7 @@
     <img src="https://github.com/wyl121380wyl-prog/LinkSaverAndroid/actions/workflows/build-apk.yml/badge.svg" alt="Build APK">
   </a>
   <img src="https://img.shields.io/badge/platform-Android%208.0%2B-3DDC84?logo=android&logoColor=white" alt="Android 8.0+">
-  <img src="https://img.shields.io/badge/version-1.5.22-3978F6" alt="Version 1.5.22">
+  <img src="https://img.shields.io/badge/version-1.5.23-3978F6" alt="Version 1.5.23">
 </p>
 
 <p align="center">
@@ -164,7 +164,7 @@ LinkSaverAndroid/
 
 ## 版本信息
 
-- 当前源码版本：**1.5.22**
+- 当前源码版本：**1.5.23**
 - Android 应用 ID：`com.linksaver.app`
 - 最低 Android 版本：**Android 8.0（API 26）**
 - 最新正式版与更新记录： [GitHub Releases](https://github.com/wyl121380wyl-prog/LinkSaverAndroid/releases)

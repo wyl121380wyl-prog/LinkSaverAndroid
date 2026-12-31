@@ -523,6 +523,59 @@ class DouyinMediaExtractorTest {
     }
 
     @Test
+    fun extractsImagePostInfoImageListAndStringImageEntries() {
+        val payload = """
+            {
+              "aweme_detail": {
+                "aweme_id": "7724639445991925369",
+                "aweme_type": 68,
+                "desc": "slides gallery",
+                "image_post_info": {
+                  "image_list": [
+                    {"url_list": ["https://cdn.example.org/slides-1.jpg"]},
+                    "https://cdn.example.org/slides-2.jpg"
+                  ]
+                }
+              }
+            }
+        """.trimIndent()
+
+        val candidates = DouyinMediaExtractor.fromPayload(payload)
+            .filter { it.kind == MediaKind.IMAGE }
+
+        assertEquals(2, candidates.size)
+        assertEquals("https://cdn.example.org/slides-1.jpg", candidates[0].url)
+        assertEquals("https://cdn.example.org/slides-2.jpg", candidates[1].url)
+    }
+
+    @Test
+    fun livePhotoUriKeepsDefaultAndQualityPlaybackFallbacks() {
+        val payload = """
+            {
+              "aweme_detail": {
+                "images": [
+                  {
+                    "url_list": ["https://cdn.example.org/still.jpg"],
+                    "video": {
+                      "play_addr": {"uri": "v0200livephoto123456"}
+                    }
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+
+        val live = DouyinMediaExtractor.fromPayload(payload)
+            .single { it.kind == MediaKind.VIDEO }
+
+        assertTrue(live.url.contains("ratio=default"))
+        assertEquals(3, live.fallbackUrls.size)
+        assertTrue(live.fallbackUrls.any { it.contains("ratio=1080p") })
+        assertTrue(live.fallbackUrls.any { it.contains("ratio=720p") })
+        assertTrue(live.fallbackUrls.any { it.contains("ratio=480p") })
+    }
+
+    @Test
     fun extractsLivePhotoVideoNestedInsideImagePlayAddr() {
         val payload = """
             {

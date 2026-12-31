@@ -61,7 +61,8 @@ object DouyinNativeParser {
     private data class ShareResolution(
         val awemeId: String,
         val finalUrl: String,
-        val pageHtml: String
+        val pageHtml: String,
+        val isPhotoPage: Boolean
     )
 
     private data class DetailPayload(val body: String, val endpoint: String)
@@ -72,16 +73,21 @@ object DouyinNativeParser {
         val resolved = withContext(Dispatchers.IO) { resolveShareText(shareText) }
         val pageHtml = withContext(Dispatchers.IO) {
             if (resolved.pageHtml.isNotBlank()) resolved.pageHtml
-            else fetchSharePageHtml(resolved.awemeId)
+            else fetchSharePageHtml(resolved.awemeId, resolved.isPhotoPage)
         }
         val fetched = withContext(Dispatchers.IO) {
-            fetchDetail(resolved.awemeId, pageHtml)
+            fetchDetail(resolved.awemeId, pageHtml, resolved.isPhotoPage)
         }
 
         val metadata = DouyinMediaExtractor.metadataFromPayload(fetched.body) ?: JSONObject()
+        val workReferer = if (resolved.isPhotoPage) {
+            "https://www.douyin.com/note/${resolved.awemeId}"
+        } else {
+            "https://www.douyin.com/video/${resolved.awemeId}"
+        }
         val extracted = DouyinMediaExtractor.fromPayload(
             fetched.body,
-            "https://www.douyin.com/"
+            workReferer
         )
         val videoCandidates = extracted
             .filter { it.kind == MediaKind.VIDEO }
@@ -95,7 +101,7 @@ object DouyinNativeParser {
                     semaphore.withPermit {
                         DouyinMediaProbe.verifyWithFallbacks(
                             candidate = candidate,
-                            referer = "https://www.douyin.com/",
+                            referer = workReferer,
                             userAgent = DESKTOP_USER_AGENT
                         )
                     }
@@ -106,15 +112,38 @@ object DouyinNativeParser {
         val verifiedVideos = probed.mapNotNull { it.candidate }
         val audioCandidates = extracted.filter { it.kind == MediaKind.AUDIO }
         val imageCandidates = extracted.filter { it.kind == MediaKind.IMAGE }
-        val finalCandidates = (verifiedVideos + imageCandidates + audioCandidates)
+            .distinctBy { it.url }
+            .take(MAX_IMAGE_CANDIDATES)
+        val probedImages = coroutineScope {
+            val semaphore = Semaphore(MAX_PARALLEL_PROBES)
+            imageCandidates.map { candidate ->
+                async(Dispatchers.IO) {
+                    semaphore.withPermit {
+                        DouyinMediaProbe.verifyImageWithFallbacks(
+                            candidate = candidate,
+                            referer = workReferer,
+                            userAgent = DESKTOP_USER_AGENT
+                        )
+                    }
+                }
+            }.awaitAll()
+        }
+        val verifiedImages = probedImages.mapNotNull { it.candidate }
+        val finalCandidates = (verifiedVideos + verifiedImages + audioCandidates)
             .distinctBy { it.kind.name + "|" + it.url }
 
         if (finalCandidates.isEmpty()) {
-            val failed = probed.mapNotNull { it.failure }.distinct().take(5)
+            val failed = (probed.mapNotNull { it.failure } + probedImages.mapNotNull { it.failure })
+                .distinct().take(8)
             val reason = when {
-                videoCandidates.isEmpty() -> "响应中没有提取到可公开访问的视频、图文图片或音频资源字段。"
-                else -> "视频地址探测未通过：${failed.joinToString("、").ifBlank { "媒体地址不可用" }}"
-            }
+                videoCandidates.isEmpty() && imageCandidates.isEmpty() ->
+                    "响应中没有提取到可公开访问的视频、图集图片或动态图片资源字段。"
+                imageCandidates.isNotEmpty() && verifiedImages.isEmpty() ->
+                    "提取到 ${imageCandidates.size} 个图片地址，但图片内容检查全部失败。"
+                videoCandidates.isNotEmpty() && verifiedVideos.isEmpty() ->
+                    "视频地址探测未通过。"
+                else -> "媒体地址探测未通过。"
+            } + failed.takeIf { it.isNotEmpty() }?.joinToString("；", prefix = "探测详情：").orEmpty()
             throw IOException(
                 "详情已取得，但没有可用的公开媒体资源。$reason" +
                     "（作品 ID：${resolved.awemeId}；详情源：${fetched.endpoint}）"
@@ -143,7 +172,12 @@ object DouyinNativeParser {
 
         val directId = extractAwemeIdFromUrl(shareUrl)
         if (directId != null && start.host.lowercase(Locale.ROOT) != "v.douyin.com") {
-            return ShareResolution(directId, shareUrl, "")
+            return ShareResolution(
+                awemeId = directId,
+                finalUrl = shareUrl,
+                pageHtml = "",
+                isPhotoPage = isPhotoPageUrl(shareUrl)
+            )
         }
 
         val errors = mutableListOf<String>()
@@ -173,7 +207,15 @@ object DouyinNativeParser {
                             ?: extractAwemeIdFromText(response.body)
                             ?: extractAwemeIdFromHtml(response.body)
                         if (id != null) {
-                            return ShareResolution(id, response.finalUrl, response.body)
+                            val photoPage = isPhotoPageUrl(response.finalUrl) ||
+                                isPhotoPageUrl(current.toString()) ||
+                                bodyIndicatesPhotoPage(response.body, id)
+                            return ShareResolution(
+                                awemeId = id,
+                                finalUrl = response.finalUrl,
+                                pageHtml = response.body,
+                                isPhotoPage = photoPage
+                            )
                         }
                         errors += "${userAgentLabel(userAgent)} HTTP ${response.status}，未发现作品 ID，正文 ${response.body.length} 字符${verificationHint(response.body)}"
                         throw IOException("响应中没有作品 ID")
@@ -190,18 +232,14 @@ object DouyinNativeParser {
         )
     }
 
-    private fun fetchSharePageHtml(awemeId: String): String {
-        val pageUrls = listOf(
-            "https://www.iesdouyin.com/share/video/$awemeId/",
-            "https://www.douyin.com/video/$awemeId/"
-        )
+    private fun fetchSharePageHtml(awemeId: String, preferPhotoPage: Boolean): String {
         val errors = mutableListOf<String>()
-        for (pageUrl in pageUrls) {
+        for (pageUrl in buildSharePageUrls(awemeId, preferPhotoPage)) {
             try {
                 val response = request(
                     url = pageUrl,
                     userAgent = DESKTOP_USER_AGENT,
-                    referer = "https://www.douyin.com/",
+                    referer = if (preferPhotoPage) "https://www.douyin.com/note/$awemeId" else "https://www.douyin.com/video/$awemeId",
                     followRedirects = true,
                     timeoutMs = DETAIL_TIMEOUT_MS,
                     maxBodyBytes = MAX_SHARE_BODY_BYTES
@@ -214,12 +252,11 @@ object DouyinNativeParser {
                 errors += "${URL(pageUrl).host} ${error.javaClass.simpleName}"
             }
         }
-        // Share-page HTML is an optional source of dytk and SSR JSON. Detail endpoints
-        // are still attempted without it, so this failure does not end parsing.
+        // HTML is only a public-data fallback. No private request signatures are generated.
         return ""
     }
 
-    private fun fetchDetail(awemeId: String, pageHtml: String): DetailPayload {
+    private fun fetchDetail(awemeId: String, pageHtml: String, preferPhotoPage: Boolean): DetailPayload {
         val dytk = extractDytk(pageHtml)
         val encodedId = URLEncoder.encode(awemeId, StandardCharsets.UTF_8.name())
         val attempts = buildList {
@@ -268,7 +305,7 @@ object DouyinNativeParser {
                 val response = request(
                     url = attempt.url,
                     userAgent = attempt.userAgent,
-                    referer = "https://www.douyin.com/video/$awemeId",
+                    referer = if (preferPhotoPage) "https://www.douyin.com/note/$awemeId" else "https://www.douyin.com/video/$awemeId",
                     followRedirects = true,
                     timeoutMs = DETAIL_TIMEOUT_MS,
                     maxBodyBytes = MAX_DETAIL_BODY_BYTES
@@ -287,16 +324,55 @@ object DouyinNativeParser {
             }
         }
 
-        // Some releases move the work payload into page SSR data while all direct
-        // detail endpoints return empty responses. Parse embedded JSON locally.
-        val html = pageHtml.ifBlank { fetchSharePageHtml(awemeId) }
-        val embedded = extractEmbeddedJsonPayloads(html)
-        for ((index, payload) in embedded.withIndex()) {
-            if (isValidDetailPayload(payload, awemeId)) {
-                return DetailPayload(payload, "share-page-ssr-$index")
+        // Gallery posts can render on /note/ and /share/slides/ rather than /video/.
+        // Inspect the first resolved page, then try the matching public share-page route.
+        // We do not synthesize a_bogus / private request signatures for slidesinfo.
+        if (pageHtml.isNotBlank()) {
+            for ((index, payload) in extractEmbeddedJsonPayloads(pageHtml).withIndex()) {
+                if (isValidDetailPayload(payload, awemeId)) {
+                    return DetailPayload(payload, "resolved-share-page-ssr-$index")
+                }
             }
         }
-        failures += if (html.isBlank()) "share-page-html=不可用" else "share-page-ssr=未包含匹配作品详情"
+
+        val alternateHtmlSources = mutableListOf<Pair<String, String>>()
+        val alternatePhotoPreference = !preferPhotoPage
+        val alternatePageUrls = buildSharePageUrls(awemeId, alternatePhotoPreference)
+        for (pageUrl in alternatePageUrls) {
+            try {
+                val response = request(
+                    url = pageUrl,
+                    userAgent = DESKTOP_USER_AGENT,
+                    referer = if (preferPhotoPage) "https://www.douyin.com/note/$awemeId" else "https://www.douyin.com/video/$awemeId",
+                    followRedirects = true,
+                    timeoutMs = SHARE_TIMEOUT_MS,
+                    maxBodyBytes = MAX_SHARE_BODY_BYTES
+                )
+                if (response.status in 200..299 && response.body.isNotBlank() &&
+                    alternateHtmlSources.none { it.second == response.body }
+                ) {
+                    alternateHtmlSources += pageUrl to response.body
+                } else {
+                    failures += "${URL(pageUrl).host}=HTTP${response.status}/空页面"
+                }
+            } catch (error: Exception) {
+                failures += "${URL(pageUrl).host}=${error.javaClass.simpleName}"
+            }
+        }
+        var ssrIndex = 0
+        for ((source, html) in alternateHtmlSources) {
+            for (payload in extractEmbeddedJsonPayloads(html)) {
+                if (isValidDetailPayload(payload, awemeId)) {
+                    return DetailPayload(payload, "$source-ssr-$ssrIndex")
+                }
+                ssrIndex++
+            }
+        }
+        failures += if (pageHtml.isBlank() && alternateHtmlSources.isEmpty()) {
+            "share-page-html=不可用"
+        } else {
+            "share-page-ssr=未包含匹配作品详情"
+        }
 
         throw IOException(
             "作品详情解析阶段失败：${failures.distinct().joinToString("；")}。作品 ID：$awemeId。本次没有打开访客页面。"
@@ -358,9 +434,10 @@ object DouyinNativeParser {
         if (!matchingWork) return false
 
         val normalized = root.toString()
-        val metadata = DouyinMediaExtractor.metadataFromPayload(normalized)
+        // A detail payload without any direct media URL is not a usable parse result.
+        // Reject it so the parser continues to the public page SSR fallbacks.
         val candidates = DouyinMediaExtractor.fromPayload(normalized)
-        return metadata != null || candidates.isNotEmpty()
+        return candidates.isNotEmpty()
     }
 
     private fun containsMatchingWork(value: Any?, expectedId: String, depth: Int): Boolean {
@@ -373,10 +450,8 @@ object DouyinNativeParser {
                 val hasMediaNode = value.has("video") || value.has("images") ||
                     value.has("image_list") || value.has("imageList") ||
                     value.has("image_data") || value.has("imageData") ||
-                    value.optJSONObject("image_post_info")?.optJSONArray("images") != null ||
-                    value.optJSONObject("imagePostInfo")?.optJSONArray("images") != null ||
-                    value.optJSONObject("image_info")?.optJSONArray("images") != null ||
-                    value.optJSONObject("imageInfo")?.optJSONArray("images") != null
+                    value.has("slides") || value.has("photo_list") || value.has("photoList") ||
+                    hasImagePostCollection(value) || value.optInt("aweme_type", -1) in setOf(2, 68, 150)
                 (id == expectedId && hasMediaNode) ||
                     value.keys().asSequence().any { key ->
                         containsMatchingWork(value.opt(key), expectedId, depth + 1)
@@ -398,7 +473,11 @@ object DouyinNativeParser {
             "SIGI_STATE",
             "__NEXT_DATA__",
             "videoInfoRes",
-            "item_list"
+            "item_list",
+            "itemInfo",
+            "item_info",
+            "slidesInfo",
+            "slidesinfo"
         )
         val found = linkedSetOf<String>()
         markers.forEach { marker ->
@@ -444,6 +523,39 @@ object DouyinNativeParser {
             }
         }
         return null
+    }
+
+    private fun hasImagePostCollection(value: JSONObject): Boolean {
+        val containers = listOf("image_post_info", "imagePostInfo", "image_info", "imageInfo")
+            .mapNotNull(value::optJSONObject)
+        return containers.any { container ->
+            listOf("images", "image_list", "imageList", "image_data", "imageData")
+                .any { container.optJSONArray(it) != null }
+        }
+    }
+
+    internal fun isPhotoPageUrl(raw: String): Boolean {
+        val path = runCatching { URI(raw).path.orEmpty().lowercase(Locale.ROOT) }.getOrDefault("")
+        return path.contains("/note/") || path.contains("/slides/") ||
+            path.contains("/share/slides/")
+    }
+
+    private fun bodyIndicatesPhotoPage(body: String, awemeId: String): Boolean =
+        Regex("""(?i)/(?:note|slides|share/slides)/${Regex.escape(awemeId)}(?:[/?"'#]|$)""")
+            .containsMatchIn(body)
+
+    internal fun buildSharePageUrls(awemeId: String, preferPhotoPage: Boolean): List<String> {
+        require(awemeId.matches(Regex("\\d{8,30}"))) { "作品 ID 格式不正确。" }
+        val photo = listOf(
+            "https://www.iesdouyin.com/share/slides/$awemeId/",
+            "https://www.douyin.com/note/$awemeId",
+            "https://www.douyin.com/share/slides/$awemeId/"
+        )
+        val video = listOf(
+            "https://www.iesdouyin.com/share/video/$awemeId/",
+            "https://www.douyin.com/video/$awemeId/"
+        )
+        return (if (preferPhotoPage) photo + video else video + photo).distinct()
     }
 
     internal fun extractAwemeIdFromUrl(value: String): String? {
@@ -541,6 +653,7 @@ object DouyinNativeParser {
     private const val MAX_SHARE_BODY_BYTES = 768 * 1024
     private const val MAX_DETAIL_BODY_BYTES = 5 * 1024 * 1024
     private const val MAX_VIDEO_CANDIDATES = 12
+    private const val MAX_IMAGE_CANDIDATES = 80
     private const val MAX_PARALLEL_PROBES = 4
     private val REDIRECT_CODES = setOf(301, 302, 303, 307, 308)
 }

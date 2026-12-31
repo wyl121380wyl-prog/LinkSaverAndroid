@@ -9,6 +9,21 @@ class DouyinNativeParserTest {
     private val workId = "7553109643430530319"
 
     @Test
+    fun recognizesDouyinNoteAndSlidesUrlsAsPhotoPages() {
+        assertTrue(DouyinNativeParser.isPhotoPageUrl("https://www.douyin.com/note/$workId"))
+        assertTrue(DouyinNativeParser.isPhotoPageUrl("https://www.iesdouyin.com/share/slides/$workId/"))
+        assertFalse(DouyinNativeParser.isPhotoPageUrl("https://www.douyin.com/video/$workId"))
+    }
+
+    @Test
+    fun prefersSlidesAndNotePagesForGalleryWorks() {
+        val urls = DouyinNativeParser.buildSharePageUrls(workId, preferPhotoPage = true)
+        assertTrue(urls.first().contains("/share/slides/$workId"))
+        assertTrue(urls[1].contains("/note/$workId"))
+        assertTrue(urls.any { it.contains("/video/$workId") })
+    }
+
+    @Test
     fun extractsAwemeIdFromShareVideoPath() {
         assertEquals(
             workId,
@@ -184,6 +199,45 @@ class DouyinNativeParserTest {
         """.trimIndent()
 
         assertTrue(DouyinNativeParser.isValidDetailPayload(body, workId))
+    }
+
+    @Test
+    fun acceptsGalleryPayloadWithNestedImagePostInfoImageList() {
+        val body = """
+            {
+              "status_code": 0,
+              "aweme_detail": {
+                "aweme_id": "$workId",
+                "aweme_type": 68,
+                "desc": "gallery image_list",
+                "image_post_info": {
+                  "image_list": [
+                    {"display_image": {"url_list": ["https://cdn.example.org/gallery-1.webp"]}},
+                    {"download_url_list": ["https://cdn.example.org/gallery-2.jpg"]}
+                  ]
+                }
+              }
+            }
+        """.trimIndent()
+
+        assertTrue(DouyinNativeParser.isValidDetailPayload(body, workId))
+    }
+
+    @Test
+    fun rejectsGalleryMetadataWhenNoDirectMediaUrlExists() {
+        val body = """
+            {
+              "status_code": 0,
+              "aweme_detail": {
+                "aweme_id": "$workId",
+                "aweme_type": 68,
+                "desc": "gallery without public resource address",
+                "image_post_info": {"images": [{"clip_type": 5}]}
+              }
+            }
+        """.trimIndent()
+
+        assertFalse(DouyinNativeParser.isValidDetailPayload(body, workId))
     }
 
     @Test

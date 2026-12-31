@@ -425,7 +425,7 @@ class PlatformWebResolverActivity : ComponentActivity() {
         ).take(MAX_VIDEO_PROBES)
         val rawImageCandidates = com.linksaver.app.domain.CandidateRanking.rank(
             candidates.values.filter { it.kind == com.linksaver.app.domain.MediaKind.IMAGE }
-        ).take(MAX_IMAGE_CANDIDATES)
+        ).take(MAX_IMAGE_PROBES)
         val rawAudioCandidates = com.linksaver.app.domain.CandidateRanking.rank(
             candidates.values.filter { it.kind == com.linksaver.app.domain.MediaKind.AUDIO }
         ).take(MAX_AUDIO_CANDIDATES)
@@ -447,9 +447,32 @@ class PlatformWebResolverActivity : ComponentActivity() {
                     }
                 }.awaitAll()
             }
+            val imageProbeResults = coroutineScope {
+                rawImageCandidates.map { candidate ->
+                    async(Dispatchers.IO) {
+                        semaphore.withPermit {
+                            DouyinMediaProbe.verifyImageWithFallbacks(
+                                candidate = candidate,
+                                referer = candidate.referer ?: mediaReferer,
+                                userAgent = probeUserAgent
+                            )
+                        }
+                    }
+                }.awaitAll()
+            }
             val verifiedVideos = com.linksaver.app.domain.CandidateRanking.rank(
                 probeResults.mapNotNull { it.candidate }
             )
+            val verifiedImages = com.linksaver.app.domain.CandidateRanking.rank(
+                imageProbeResults.mapNotNull { it.candidate }
+            )
+            val failedImageProbes = imageProbeResults.mapIndexedNotNull { index, result ->
+                if (result.candidate == null) result to rawImageCandidates.getOrNull(index) else null
+            }
+            failedImageProbes.take(8).forEach { (result, source) ->
+                val host = source?.let { runCatching { URI(it.url).host }.getOrNull() }.orEmpty()
+                errors += "图片媒体探测失败：来源 ${source?.sourceField ?: "unknown"}，主机 ${host.ifBlank { "unknown" }}，HTTP ${result.httpStatus ?: "-"}，${result.contentType ?: "未知类型"}，${result.failure ?: "未知原因"}"
+            }
             val failedProbes = probeResults.mapIndexedNotNull { index, result ->
                 if (result.candidate == null) result to rawVideoCandidates.getOrNull(index) else null
             }
@@ -461,7 +484,7 @@ class PlatformWebResolverActivity : ComponentActivity() {
             // Preserve image-only and audio resources too: photo-note posts must not be
             // rejected just because they have no top-level video node.
             val finalCandidates = com.linksaver.app.domain.CandidateRanking.rank(
-                verifiedVideos + rawImageCandidates + rawAudioCandidates
+                verifiedVideos + verifiedImages + rawAudioCandidates
             ).distinctBy { it.kind.name + "|" + it.url }
             val videoCount = finalCandidates.count { it.kind == com.linksaver.app.domain.MediaKind.VIDEO }
             val imageCount = finalCandidates.count { it.kind == com.linksaver.app.domain.MediaKind.IMAGE }
@@ -483,6 +506,9 @@ class PlatformWebResolverActivity : ComponentActivity() {
                 put("probeAttempts", probeResults.size)
                 put("probePassed", verifiedVideos.size)
                 put("probeFailed", failedProbes.size)
+                put("imageProbeAttempts", imageProbeResults.size)
+                put("imageProbePassed", verifiedImages.size)
+                put("imageProbeFailed", failedImageProbes.size)
                 put("rawVideoCandidateSummary", JSONArray().apply {
                     rawVideoCandidates.forEach { candidate ->
                         put(JSONObject().apply {
@@ -494,6 +520,17 @@ class PlatformWebResolverActivity : ComponentActivity() {
                 })
                 put("failedProbeSummary", JSONArray().apply {
                     failedProbes.forEach { (result, source) ->
+                        put(JSONObject().apply {
+                            put("source", source?.sourceField ?: "unknown")
+                            put("host", source?.let { runCatching { URI(it.url).host }.getOrNull() } ?: "unknown")
+                            put("httpStatus", result.httpStatus ?: JSONObject.NULL)
+                            put("contentType", result.contentType ?: JSONObject.NULL)
+                            put("failure", result.failure ?: JSONObject.NULL)
+                        })
+                    }
+                })
+                put("failedImageProbeSummary", JSONArray().apply {
+                    failedImageProbes.forEach { (result, source) ->
                         put(JSONObject().apply {
                             put("source", source?.sourceField ?: "unknown")
                             put("host", source?.let { runCatching { URI(it.url).host }.getOrNull() } ?: "unknown")
@@ -530,12 +567,17 @@ class PlatformWebResolverActivity : ComponentActivity() {
                         rawVideoCandidates.isNotEmpty() -> "视频 0 项（当前 ${rawVideoCandidates.size} 个候选均未通过媒体内容检查）"
                         else -> "视频 0 项（未捕获到可验证的视频地址）"
                     }
-                    "${currentPlatform?.label ?: "平台"}页面请求捕获完成：${videoSummary}，图片 ${imageCount} 张，音频 ${audioCount} 项。"
+                    val imageSummary = when {
+                        imageCount > 0 -> "图片 ${imageCount} 张（已通过图片内容检查）"
+                        rawImageCandidates.isNotEmpty() -> "图片 0 张（${rawImageCandidates.size} 个候选均未通过图片内容检查）"
+                        else -> "图片 0 张（没有捕获到图片地址）"
+                    }
+                    "${currentPlatform?.label ?: "平台"}页面请求捕获完成：${videoSummary}，${imageSummary}，音频 ${audioCount} 项。"
                 }
                 jsonResponses == 0 ->
                     "没有捕获到${currentPlatform?.label ?: "平台"}作品详情请求。可能是页面验证未完成、页面结构变化或网络限制。"
-                rawVideoCandidates.isNotEmpty() ->
-                    "捕获到 ${rawVideoCandidates.size} 个视频候选，但未通过真实媒体响应检查；图片 ${rawImageCandidates.size} 张，音频 ${rawAudioCandidates.size} 项。"
+                rawVideoCandidates.isNotEmpty() || rawImageCandidates.isNotEmpty() ->
+                    "已捕获媒体候选，但内容检查未通过：视频候选 ${rawVideoCandidates.size} 个，图片候选 ${rawImageCandidates.size} 个，音频 ${rawAudioCandidates.size} 个。请查看诊断信息中的 HTTP、MIME 和资源来源。"
                 else ->
                     "捕获到 ${jsonResponses} 个公开 JSON 响应（详情相关 ${detailResponses} 个），但没有提取到可直接下载的媒体资源。"
             }
@@ -571,7 +613,7 @@ class PlatformWebResolverActivity : ComponentActivity() {
 
     companion object {
         private const val MAX_VIDEO_PROBES = 16
-        private const val MAX_IMAGE_CANDIDATES = 100
+        private const val MAX_IMAGE_PROBES = 80
         private const val MAX_AUDIO_CANDIDATES = 20
         private const val MAX_PARALLEL_PROBES = 4
         const val EXTRA_SHARE_TEXT = "share_text"
