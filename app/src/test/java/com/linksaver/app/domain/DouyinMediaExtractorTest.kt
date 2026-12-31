@@ -70,6 +70,21 @@ class DouyinMediaExtractorTest {
     }
 
     @Test
+    fun serializesFallbackUrlsWithMediaCandidates() {
+        val candidate = MediaCandidate(
+            url = "https://cdn-a.example.org/photo.jpg",
+            kind = MediaKind.IMAGE,
+            sourceField = "douyin.images[0]",
+            fallbackUrls = listOf("https://cdn-b.example.org/photo.jpg")
+        )
+
+        val restored = MediaCandidate.fromJson(candidate.toJson())!!
+
+        assertEquals(candidate.url, restored.url)
+        assertEquals(candidate.fallbackUrls, restored.fallbackUrls)
+    }
+
+    @Test
     fun extractsPlayAddrSrcAndAlternateCodecPlaybackFields() {
         val payload = """
             {
