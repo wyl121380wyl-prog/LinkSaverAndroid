@@ -1811,24 +1811,65 @@ private fun DownloadListScreen(
                     val selectable = task.status == "已完成" || task.status.startsWith("失败")
                     val selected = task.id in selectedIds
                     Card(
-                        modifier = Modifier.fillMaxWidth().then(
-                            if (selectionMode && selectable) Modifier.clickable { toggleSelection(task) } else Modifier
-                        ),
-                        colors = CardDefaults.cardColors(containerColor = if (selected) Color(0xFFEAF1FF) else Color.White)
+                        modifier = Modifier.fillMaxWidth()
+                            .then(if (selectionMode && selectable) Modifier.clickable { toggleSelection(task) } else Modifier)
+                            .border(
+                                width = if (selectionMode && selected) 1.5.dp else 0.7.dp,
+                                color = when {
+                                    selectionMode && selected -> Color(0xFF4778E8)
+                                    selectionMode && !selectable -> Color(0xFFE4E8F0)
+                                    else -> Color(0xFFE9EDF5)
+                                },
+                                shape = RoundedCornerShape(20.dp)
+                            ),
+                        shape = RoundedCornerShape(20.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = when {
+                                selectionMode && selected -> Color(0xFFE8F0FF)
+                                else -> Color.White
+                            }
+                        )
                     ) {
-                        Row(Modifier.fillMaxWidth().padding(13.dp), verticalAlignment = Alignment.Top,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 15.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
                             if (selectionMode) {
                                 Box(
-                                    modifier = Modifier.padding(top = 2.dp).size(24.dp).clip(RoundedCornerShape(12.dp))
-                                        .background(if (!selectable) Color(0xFFE9ECF3) else if (selected) Forest else Color(0xFFF2F5FB))
-                                        .border(1.dp, if (selected) Forest else Color(0xFFD1D8E6), RoundedCornerShape(12.dp)),
+                                    modifier = Modifier.width(30.dp).height(30.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Text(if (selected) "✓" else if (selectable) "" else "·", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                    Box(
+                                        modifier = Modifier.size(25.dp).clip(CircleShape)
+                                            .background(
+                                                when {
+                                                    !selectable -> Color(0xFFE8EBF1)
+                                                    selected -> Color(0xFF356FE5)
+                                                    else -> Color.White
+                                                }
+                                            )
+                                            .border(
+                                                width = if (selected) 0.dp else 1.5.dp,
+                                                color = if (!selectable) Color(0xFFD5DAE4) else Color(0xFF9AA8BE),
+                                                shape = CircleShape
+                                            ),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (selected) {
+                                            Icon(
+                                                imageVector = Icons.Default.Check,
+                                                contentDescription = "已选中",
+                                                tint = Color.White,
+                                                modifier = Modifier.size(17.dp)
+                                            )
+                                        } else if (!selectable) {
+                                            Box(Modifier.size(5.dp).clip(CircleShape).background(Color(0xFFB8C0CD)))
+                                        }
+                                    }
                                 }
                             }
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                                 Text(task.title, color = Ink, fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
                                     modifier = Modifier.fillMaxWidth(), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
