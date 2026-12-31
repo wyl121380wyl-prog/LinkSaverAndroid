@@ -16,7 +16,7 @@ internal object MediaResponseValidator {
      * from byte zero. A partial range must not be saved as a complete media file.
      */
     internal fun completeContentRangeLength(contentRange: String?, contentLength: Long): Long? {
-        val match = Regex("""(?i)^bytes\\s+0-(\\d+)/(\\d+)$""")
+        val match = Regex("""(?i)^bytes\s+0-(\d+)/(\d+)$""")
             .matchEntire(contentRange.orEmpty().trim()) ?: return null
         val end = match.groupValues[1].toLongOrNull() ?: return null
         val total = match.groupValues[2].toLongOrNull() ?: return null
