@@ -35,12 +35,13 @@ object DouyinMediaExtractor {
         val firstImage = imageEntries(detail).firstOrNull()
         val coverUrl = firstRawUrl(cover?.opt("url_list") ?: cover?.opt("urlList") ?: cover)
             ?: firstImage?.let { image ->
+                // The result-card cover must use a display image, not a download-only URL.
                 firstRawUrl(
-                    image.opt("download_url_list") ?: image.opt("downloadUrlList")
-                        ?: image.opt("url_list") ?: image.opt("urlList")
+                    image.opt("url_list") ?: image.opt("urlList")
                         ?: image.opt("display_image") ?: image.opt("displayImage")
-                        ?: image.opt("origin_image") ?: image.opt("originImage") ?: image
-                )
+                        ?: image.opt("origin_image") ?: image.opt("originImage")
+                        ?: image.opt("large_image") ?: image.opt("largeImage") ?: image
+                ) ?: firstRawUrl(image.opt("download_url_list") ?: image.opt("downloadUrlList"))
             }
         val duration = video?.optPositiveLong("duration")
         return JSONObject().apply {
