@@ -19,6 +19,7 @@ import java.util.UUID
 internal data class StoredMediaTask(
     val id: String,
     val url: String,
+    val fallbackUrls: List<String>,
     val title: String,
     val fileName: String,
     val mimeType: String,
@@ -56,6 +57,7 @@ class DownloadRepository(private val context: Context) {
         suggestedFileName: String? = null
     ): String {
         validateCandidateUrl(candidate.url)
+        candidate.fallbackUrls.distinct().forEach(::validateCandidateUrl)
         val suggested = suggestedFileName?.let(::safeSuggestedFileName).orEmpty()
         val title = when {
             suggested.isBlank() -> buildFileName(candidate, candidate.fileExtension)
@@ -68,6 +70,7 @@ class DownloadRepository(private val context: Context) {
         val record = JSONObject().apply {
             put("id", id)
             put("url", candidate.url)
+            put("fallbackUrls", JSONArray(candidate.fallbackUrls.distinct().take(8)))
             put("title", title)
             put("fileName", title)
             put("mimeType", candidate.mimeType)
@@ -206,6 +209,11 @@ class DownloadRepository(private val context: Context) {
             StoredMediaTask(
                 id = json.getString("id"),
                 url = json.getString("url"),
+                fallbackUrls = json.optJSONArray("fallbackUrls")?.let { array ->
+                    (0 until array.length()).mapNotNull { index ->
+                        array.optString(index).takeIf { it.startsWith("https://", ignoreCase = true) }
+                    }.distinct().take(8)
+                }.orEmpty(),
                 title = json.getString("title"),
                 fileName = json.getString("fileName"),
                 mimeType = json.optString("mimeType", "application/octet-stream"),

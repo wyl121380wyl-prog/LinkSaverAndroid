@@ -15,6 +15,8 @@ import android.os.SystemClock
 import android.provider.MediaStore
 import androidx.core.app.NotificationCompat
 import androidx.core.content.FileProvider
+import com.linksaver.app.domain.MediaKind
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -123,8 +125,34 @@ class MediaDownloadService : Service() {
     }
 
     private suspend fun download(task: StoredMediaTask) {
-        var currentUrl = task.url
-        val originalHost = URL(task.url).host.lowercase()
+        val candidateUrls = (listOf(task.url) + task.fallbackUrls).distinct().take(9)
+        val failures = mutableListOf<String>()
+
+        for ((index, candidateUrl) in candidateUrls.withIndex()) {
+            if (index > 0) {
+                repository.updateTask(task.id, DownloadRepository.STATUS_RUNNING, 0, 0L, 0L)
+                updateNotification(task.title, 0L, 0L, true, "主地址不可用，正在尝试备用媒体地址（${index}/${candidateUrls.lastIndex}）")
+            }
+            try {
+                downloadFromUrl(task, candidateUrl)
+                return
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                val host = runCatching { URL(candidateUrl).host }.getOrDefault("unknown")
+                failures += "$host：${error.message ?: error.javaClass.simpleName}"
+            }
+        }
+
+        throw IOException(
+            "主媒体地址及 ${(candidateUrls.size - 1).coerceAtLeast(0)} 个备用地址均不可用：" +
+                failures.joinToString("；").take(220)
+        )
+    }
+
+    private suspend fun downloadFromUrl(task: StoredMediaTask, initialUrl: String) {
+        var currentUrl = initialUrl
+        val originalHost = URL(initialUrl).host.lowercase()
         var activeConnection: HttpsURLConnection? = null
         var redirects = 0
 
@@ -163,24 +191,48 @@ class MediaDownloadService : Service() {
                 nextConnection.disconnect()
                 throw IOException(DownloadHttpErrors.message(response, detail))
             }
+            if (response == 206) {
+                nextConnection.disconnect()
+                throw IOException("服务器只返回了部分媒体内容（HTTP 206），不能作为完整文件保存")
+            }
             activeConnection = nextConnection
             break
         }
 
         val connection = activeConnection ?: throw IOException("无法建立媒体连接")
         try {
+            val rawMime = connection.contentType?.substringBefore(';')?.trim()
+                ?.takeIf { it.isNotBlank() }
+            val mime = rawMime ?: task.mimeType
+            val input = connection.inputStream.buffered()
+            val prefix = ByteArray(32)
+            var prefixSize = 0
+            input.mark(64)
+            while (prefixSize < prefix.size) {
+                val count = input.read(prefix, prefixSize, prefix.size - prefixSize)
+                if (count <= 0) break
+                prefixSize += count
+            }
+            input.reset()
+            try {
+                val kind = runCatching { MediaKind.valueOf(task.kind) }
+                    .getOrElse { throw IOException("下载任务媒体类型无效") }
+                MediaResponseValidator.validate(kind, rawMime, prefix.copyOf(prefixSize))
+            } catch (error: Exception) {
+                runCatching { input.close() }
+                throw error
+            }
+
             val total = connection.contentLengthLong.coerceAtLeast(0L)
-            val mime = connection.contentType?.substringBefore(';')?.trim()
-                ?.takeIf { it.isNotBlank() } ?: task.mimeType
             val destination = createDestination(task, mime)
             try {
                 var downloaded = 0L
                 var lastUpdate = SystemClock.elapsedRealtime()
-                connection.inputStream.buffered().use { input ->
+                input.use { mediaInput ->
                     destination.output.buffered().use { output ->
                         val buffer = ByteArray(DEFAULT_BUFFER_SIZE * 8)
                         while (true) {
-                            val count = input.read(buffer)
+                            val count = mediaInput.read(buffer)
                             if (count < 0) break
                             output.write(buffer, 0, count)
                             downloaded += count
@@ -203,6 +255,9 @@ class MediaDownloadService : Service() {
                             }
                         }
                     }
+                }
+                if (total > 0L && downloaded != total) {
+                    throw IOException("媒体文件未完整下载：实际收到 $downloaded 字节，预期 $total 字节")
                 }
                 destination.finish()
                 repository.updateTask(
