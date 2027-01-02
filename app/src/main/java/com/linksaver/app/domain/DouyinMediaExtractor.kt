@@ -114,7 +114,9 @@ object DouyinMediaExtractor {
                 val downloadUrls = collectDirectImageUrls(
                     image.opt("download_url_list") ?: image.opt("downloadUrlList")
                 )
-                val imageUrls = (publicImageUrls + downloadUrls).distinct()
+                // Do not keep download_url_list as a mirror when an original/display
+                // URL exists: a later CDN failover could silently switch to a watermarked file.
+                val imageUrls = (if (publicImageUrls.isNotEmpty()) publicImageUrls else downloadUrls).distinct()
                 val imageUrl = imageUrls.firstOrNull()
                 if (imageUrl != null) {
                     val sourceField = when {
