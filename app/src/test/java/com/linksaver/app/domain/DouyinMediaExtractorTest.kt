@@ -590,8 +590,8 @@ class DouyinMediaExtractorTest {
 
         val candidate = DouyinMediaExtractor.fromPayload(payload).single { it.kind == MediaKind.IMAGE }
 
-        assertEquals("https://cdn.example.org/display.jpg", candidate.url)
-        assertEquals(listOf("https://cdn.example.org/original.jpg"), candidate.fallbackUrls)
+        assertEquals("https://cdn.example.org/original.jpg", candidate.url)
+        assertEquals(listOf("https://cdn.example.org/display.jpg"), candidate.fallbackUrls)
     }
 
     @Test
