@@ -9,6 +9,13 @@ class DouyinNativeParserTest {
     private val workId = "7553109643430530319"
 
     @Test
+    fun recognizesPhotoWorkMarkersInDouyinShareText() {
+        assertTrue(DouyinNativeParser.isPhotoShareText("看看【作者的图文作品】这组照片"))
+        assertTrue(DouyinNativeParser.isPhotoShareText("分享动态图片 Live Photo"))
+        assertFalse(DouyinNativeParser.isPhotoShareText("看看【作者的视频作品】日常记录"))
+    }
+
+    @Test
     fun recognizesDouyinNoteAndSlidesUrlsAsPhotoPages() {
         assertTrue(DouyinNativeParser.isPhotoPageUrl("https://www.douyin.com/note/$workId"))
         assertTrue(DouyinNativeParser.isPhotoPageUrl("https://www.iesdouyin.com/share/slides/$workId/"))
