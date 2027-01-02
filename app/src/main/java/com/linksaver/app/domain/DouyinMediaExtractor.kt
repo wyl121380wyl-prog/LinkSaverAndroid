@@ -281,7 +281,7 @@ object DouyinMediaExtractor {
         listOf(
             "video", "video_play_addr", "videoPlayAddr",
             "live_photo", "livePhoto", "live_photo_info", "livePhotoInfo",
-            "video_info", "videoInfo"
+            "video_info", "videoInfo",\n            "live_photo_video", "livePhotoVideo", "motion_photo", "motionPhoto",\n            "live_video", "liveVideo", "animated_image", "animatedImage"
         ).forEach { key ->
             val value = image.opt(key)
             val normalized = when (value) {
@@ -412,31 +412,42 @@ object DouyinMediaExtractor {
     }
 
     private fun imageEntries(detail: JSONObject): List<JSONObject> {
-        val containers = listOf("image_post_info", "imagePostInfo", "image_info", "imageInfo")
-            .mapNotNull(detail::optJSONObject)
-        val arrays = listOfNotNull(
-            detail.optJSONArray("images"),
-            detail.optJSONArray("image_list"),
-            detail.optJSONArray("imageList"),
-            detail.optJSONArray("image_data"),
-            detail.optJSONArray("imageData"),
-            detail.optJSONArray("slides"),
-            detail.optJSONArray("photo_list"),
-            detail.optJSONArray("photoList")
-        ) + containers.flatMap { container ->
-            listOf("images", "image_list", "imageList", "image_data", "imageData", "slides")
-                .mapNotNull(container::optJSONArray)
-        }
-        val entries = arrays.flatMap { array ->
-            (0 until array.length()).mapNotNull { index ->
-                when (val item = array.opt(index)) {
-                    is JSONObject -> item
-                    is String -> JSONObject().put("url", item)
-                    else -> null
+        // Image-note payloads have shipped with several nesting layouts. Search only
+        // known image collection keys, but allow those collections to sit below wrapper
+        // objects such as image_post_info.image_data or image_info.extra.
+        val collectionKeys = setOf(
+            "images", "image_list", "imageList", "image_data", "imageData",
+            "slides", "photo_list", "photoList", "image_list_v2", "imageListV2",
+            "image_post_list", "imagePostList"
+        )
+        val output = linkedMapOf<String, JSONObject>()
+        fun visit(node: Any?, depth: Int) {
+            if (depth > 10 || node == null || node == JSONObject.NULL) return
+            when (node) {
+                is JSONObject -> {
+                    val keys = node.keys()
+                    while (keys.hasNext()) {
+                        val key = keys.next()
+                        val child = node.opt(key)
+                        if (key in collectionKeys && child is JSONArray) {
+                            for (index in 0 until child.length()) {
+                                val item = when (val value = child.opt(index)) {
+                                    is JSONObject -> value
+                                    is String -> JSONObject().put("url", value)
+                                    else -> null
+                                }
+                                if (item != null) output.putIfAbsent(item.toString(), item)
+                            }
+                        }
+                        if (child is JSONObject || child is JSONArray) visit(child, depth + 1)
+                    }
                 }
+                is JSONArray -> for (index in 0 until node.length()) visit(node.opt(index), depth + 1)
             }
-        }.distinctBy { it.toString() }
-        if (entries.isNotEmpty()) return entries
+        }
+        visit(detail, 0)
+
+        if (output.isNotEmpty()) return output.values.toList()
         return listOfNotNull(
             detail.optJSONObject("images"),
             detail.optJSONObject("image_list"),
@@ -465,7 +476,7 @@ object DouyinMediaExtractor {
                         "url_list", "urlList", "UrlList", "url", "uri", "src",
                         "display_image", "displayImage", "origin_image", "originImage",
                         "large_image", "largeImage", "image_url", "imageUrl",
-                        "url_default", "urlDefault", "url_pre", "urlPre"
+                        "url_default", "urlDefault", "url_pre", "urlPre",\n                        "url_ori", "urlOri", "origin_url", "originUrl", "image_url_list", "imageUrlList"
                     ).forEach { key ->
                         if (node.has(key)) visit(node.opt(key), depth + 1)
                     }

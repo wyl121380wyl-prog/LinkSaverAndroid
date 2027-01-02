@@ -761,4 +761,60 @@ class DouyinMediaExtractorTest {
 
         assertTrue(DouyinMediaExtractor.fromPayload(payload).isEmpty())
     }
+
+    @Test
+    fun extractsImagesFromNestedImagePostInfoWrappers() {
+        val payload = """
+            {
+              "aweme_detail": {
+                "aweme_id": "7553109643430530319",
+                "aweme_type": 68,
+                "image_post_info": {
+                  "image_data": {
+                    "extra": {
+                      "image_list_v2": [
+                        {"origin_image": {"url_list": ["https://cdn.example.org/nested-original-1.jpg"]}},
+                        {"display_image": {"url_list": ["https://cdn.example.org/nested-display-2.jpg"]}}
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+        """.trimIndent()
+
+        val candidates = DouyinMediaExtractor.fromPayload(payload)
+            .filter { it.kind == MediaKind.IMAGE }
+
+        assertEquals(2, candidates.size)
+        assertTrue(candidates.any { it.url == "https://cdn.example.org/nested-original-1.jpg" })
+        assertTrue(candidates.any { it.url == "https://cdn.example.org/nested-display-2.jpg" })
+    }
+
+    @Test
+    fun extractsLivePhotoVideoFromAlternateMotionPhotoFieldNames() {
+        val payload = """
+            {
+              "aweme_detail": {
+                "aweme_id": "7553109643430530319",
+                "aweme_type": 68,
+                "image_post_info": {
+                  "images": [
+                    {
+                      "origin_image": {"url_list": ["https://cdn.example.org/still.jpg"]},
+                      "motion_photo": {
+                        "play_addr": {"url_list": ["https://cdn.example.org/motion.mp4"]}
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+        """.trimIndent()
+
+        val candidates = DouyinMediaExtractor.fromPayload(payload)
+
+        assertTrue(candidates.any { it.kind == MediaKind.IMAGE && it.url.endsWith("still.jpg") })
+        assertTrue(candidates.any { it.kind == MediaKind.VIDEO && it.url.endsWith("motion.mp4") })
+    }
 }
