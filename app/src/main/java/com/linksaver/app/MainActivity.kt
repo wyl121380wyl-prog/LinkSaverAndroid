@@ -281,7 +281,19 @@ private fun LinkSaverApp(sharedText: String) {
 
         val nativeCandidates = pendingNativeCandidates
         pendingNativeCandidates = emptyList()
-        val mergedCandidates = (nativeCandidates + parsedCandidates)
+        val combinedCandidates = nativeCandidates + parsedCandidates
+        // When the same gallery slot is present in both routes, never keep a known
+        // watermarked download_url_list result if a better public image URL exists.
+        val preferredImageSlots = combinedCandidates
+            .filter { it.kind == MediaKind.IMAGE && it.watermark != WatermarkStatus.PLATFORM_MARKED_WATERMARKED }
+            .mapNotNull { Regex("""douyin\.images\[(\d+)]""").find(it.sourceField)?.value }
+            .toSet()
+        val mergedCandidates = combinedCandidates
+            .filterNot { candidate ->
+                candidate.kind == MediaKind.IMAGE &&
+                    candidate.watermark == WatermarkStatus.PLATFORM_MARKED_WATERMARKED &&
+                    Regex("""douyin\.images\[(\d+)]""").find(candidate.sourceField)?.value in preferredImageSlots
+            }
             .distinctBy { it.kind.name + "|" + it.url }
         if (result.resultCode == Activity.RESULT_OK && mergedCandidates.isNotEmpty()) {
             data?.getStringExtra(PlatformWebResolverActivity.EXTRA_TITLE)
@@ -590,7 +602,7 @@ private fun LinkSaverApp(sharedText: String) {
                                                 "\n详情来源：" + result.detailEndpoint
                                             if (result.isPhotoWork || result.imageCount > 0) {
                                                 pendingNativeCandidates = result.candidates
-                                                status = nativeSummary + "\\n正在补充图集原图与动态图片资源…"
+                                                status = nativeSummary + "\n正在补充图集原图与动态图片资源…"
                                                 runCatching {
                                                     platformResolverLauncher.launch(
                                                         Intent(context, PlatformWebResolverActivity::class.java)
@@ -599,7 +611,7 @@ private fun LinkSaverApp(sharedText: String) {
                                                 }.onFailure { fallbackError ->
                                                     pendingNativeCandidates = emptyList()
                                                     isParsing = false
-                                                    status = nativeSummary + "\\n网页补充启动失败，保留原生结果：" +
+                                                    status = nativeSummary + "\n网页补充启动失败，保留原生结果：" +
                                                         (fallbackError.message ?: "启动失败")
                                                 }
                                             } else {
@@ -616,7 +628,7 @@ private fun LinkSaverApp(sharedText: String) {
                                                 )
                                             }.onFailure { fallbackError ->
                                                 isParsing = false
-                                                status = "抖音原生解析失败：${error.message ?: "未知错误"}\\n页面捕获启动失败：${fallbackError.message ?: "启动失败"}"
+                                                status = "抖音原生解析失败：${error.message ?: "未知错误"}\n页面捕获启动失败：${fallbackError.message ?: "启动失败"}"
                                             }
                                         }
                                     }
