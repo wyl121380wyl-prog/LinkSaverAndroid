@@ -600,7 +600,7 @@ private fun LinkSaverApp(sharedText: String) {
                                             val nativeSummary = result.message +
                                                 "\n作品 ID：" + result.awemeId +
                                                 "\n详情来源：" + result.detailEndpoint
-                                            if (result.isPhotoWork || result.imageCount > 0) {
+                                            if (result.isPhotoWork || result.imageCount > 0 || DouyinNativeParser.isPhotoShareText(input)) {
                                                 pendingNativeCandidates = result.candidates
                                                 status = nativeSummary + "\n正在补充图集原图与动态图片资源…"
                                                 runCatching {
