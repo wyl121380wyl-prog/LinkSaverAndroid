@@ -536,6 +536,20 @@ object DouyinNativeParser {
         }
     }
 
+    /**
+     * Douyin share text often labels gallery posts as "图文作品", while the
+     * resolved URL can still point at a generic video route. Keep this signal
+     * separate from media extraction so the app does not mistake a photo post
+     * carrying a motion clip for an ordinary video.
+     */
+    internal fun isPhotoShareText(shareText: String): Boolean {
+        val normalized = shareText.lowercase(Locale.ROOT)
+        return listOf(
+            "图文作品", "图片作品", "动态图片", "实况照片",
+            "live photo", "livephoto", "photo mode", "图集作品", "多图作品"
+        ).any { marker -> normalized.contains(marker) }
+    }
+
     internal fun isPhotoPageUrl(raw: String): Boolean {
         val path = runCatching { URI(raw).path.orEmpty().lowercase(Locale.ROOT) }.getOrDefault("")
         return path.contains("/note/") || path.contains("/slides/") ||
