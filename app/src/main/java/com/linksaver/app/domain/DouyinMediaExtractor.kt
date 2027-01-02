@@ -281,7 +281,9 @@ object DouyinMediaExtractor {
         listOf(
             "video", "video_play_addr", "videoPlayAddr",
             "live_photo", "livePhoto", "live_photo_info", "livePhotoInfo",
-            "video_info", "videoInfo",\n            "live_photo_video", "livePhotoVideo", "motion_photo", "motionPhoto",\n            "live_video", "liveVideo", "animated_image", "animatedImage"
+            "video_info", "videoInfo",
+            "live_photo_video", "livePhotoVideo", "motion_photo", "motionPhoto",
+            "live_video", "liveVideo", "animated_image", "animatedImage"
         ).forEach { key ->
             val value = image.opt(key)
             val normalized = when (value) {
@@ -476,7 +478,8 @@ object DouyinMediaExtractor {
                         "url_list", "urlList", "UrlList", "url", "uri", "src",
                         "display_image", "displayImage", "origin_image", "originImage",
                         "large_image", "largeImage", "image_url", "imageUrl",
-                        "url_default", "urlDefault", "url_pre", "urlPre",\n                        "url_ori", "urlOri", "origin_url", "originUrl", "image_url_list", "imageUrlList"
+                        "url_default", "urlDefault", "url_pre", "urlPre",
+                        "url_ori", "urlOri", "origin_url", "originUrl", "image_url_list", "imageUrlList"
                     ).forEach { key ->
                         if (node.has(key)) visit(node.opt(key), depth + 1)
                     }
