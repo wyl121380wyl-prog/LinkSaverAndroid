@@ -292,7 +292,7 @@ private fun LinkSaverApp(sharedText: String) {
             .filterNot { candidate ->
                 candidate.kind == MediaKind.IMAGE &&
                     candidate.watermark == WatermarkStatus.PLATFORM_MARKED_WATERMARKED &&
-                    Regex("""douyin\.images\[(\d+)]""").find(candidate.sourceField)?.value in preferredImageSlots
+                    Regex("""douyin\.images\[(\d+)]""").find(candidate.sourceField)?.value?.let { it in preferredImageSlots } == true
             }
             .distinctBy { it.kind.name + "|" + it.url }
         if (result.resultCode == Activity.RESULT_OK && mergedCandidates.isNotEmpty()) {
