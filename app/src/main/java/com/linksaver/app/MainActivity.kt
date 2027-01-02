@@ -586,8 +586,8 @@ private fun LinkSaverApp(sharedText: String) {
                                             resultDurationMs = result.durationMs
                                             candidates = result.candidates
                                             val nativeSummary = result.message +
-                                                "\\n作品 ID：" + result.awemeId +
-                                                "\\n详情来源：" + result.detailEndpoint
+                                                "\n作品 ID：" + result.awemeId +
+                                                "\n详情来源：" + result.detailEndpoint
                                             if (result.isPhotoWork || result.imageCount > 0) {
                                                 pendingNativeCandidates = result.candidates
                                                 status = nativeSummary + "\\n正在补充图集原图与动态图片资源…"
