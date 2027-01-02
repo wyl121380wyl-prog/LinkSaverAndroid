@@ -69,6 +69,15 @@ object DouyinMediaExtractor {
         return find(value, 0)
     }
 
+    fun isPhotoWork(payload: String): Boolean {
+        val root = runCatching { JSONTokener(payload).nextValue() }.getOrNull() ?: return false
+        val details = mutableListOf<JSONObject>()
+        collectDetails(root, details, 0)
+        return details.any { detail ->
+            hasImageEntries(detail) || detail.optInt("aweme_type", -1) in setOf(2, 68, 150)
+        }
+    }
+
     fun fromPayload(payload: String, referer: String? = null): List<MediaCandidate> {
         val root = runCatching { JSONTokener(payload).nextValue() }.getOrNull() ?: return emptyList()
         val details = mutableListOf<JSONObject>()
@@ -85,33 +94,51 @@ object DouyinMediaExtractor {
             // Use only image URLs explicitly exposed in the public image list; never
             // substitute the cover thumbnail for the actual image collection.
             imageEntries(detail).forEachIndexed { index, image ->
+                // url_list / origin_image are the public display/original image sources.
+                // download_url_list is a separate convenience endpoint and may carry
+                // the creator/platform watermark, so it must never outrank those sources.
+                val originUrls = listOf(
+                    image.opt("origin_image"), image.opt("originImage"),
+                    image.opt("large_image"), image.opt("largeImage")
+                ).flatMap(::collectDirectImageUrls)
+                val urlListUrls = listOf(
+                    image.opt("url_list"), image.opt("urlList"), image.opt("UrlList")
+                ).flatMap(::collectDirectImageUrls)
+                val displayUrls = listOf(
+                    image.opt("display_image"), image.opt("displayImage"),
+                    image.opt("image_url"), image.opt("imageUrl"), image
+                ).flatMap(::collectDirectImageUrls)
+                val publicImageUrls = (originUrls + urlListUrls + displayUrls)
+                    .distinct()
+                    .sortedBy { imageUrlWatermarkRank(it) }
                 val downloadUrls = collectDirectImageUrls(
                     image.opt("download_url_list") ?: image.opt("downloadUrlList")
                 )
-                val displayUrls = listOf(
-                    image.opt("url_list"),
-                    image.opt("urlList"),
-                    image.opt("UrlList"),
-                    image.opt("display_image"),
-                    image.opt("displayImage"),
-                    image.opt("origin_image"),
-                    image.opt("originImage"),
-                    image.opt("large_image"),
-                    image.opt("largeImage"),
-                    image.opt("image_url"),
-                    image.opt("imageUrl"),
-                    image
-                ).flatMap(::collectDirectImageUrls).distinct()
-                val imageUrls = (downloadUrls + displayUrls).distinct()
+                // Do not keep download_url_list as a mirror when an original/display
+                // URL exists: a later CDN failover could silently switch to a watermarked file.
+                val imageUrls = (if (publicImageUrls.isNotEmpty()) publicImageUrls else downloadUrls).distinct()
                 val imageUrl = imageUrls.firstOrNull()
                 if (imageUrl != null) {
+                    val sourceField = when {
+                        originUrls.contains(imageUrl) -> "douyin.images[$index].origin_image"
+                        urlListUrls.contains(imageUrl) -> "douyin.images[$index].url_list"
+                        displayUrls.contains(imageUrl) -> "douyin.images[$index].display_image"
+                        else -> "douyin.images[$index].download_url_list"
+                    }
+                    val watermark = watermarkOf(image)
+                        ?: watermarkOfUrl(imageUrl)
+                        ?: if (downloadUrls.contains(imageUrl) && publicImageUrls.isEmpty()) {
+                            WatermarkStatus.PLATFORM_MARKED_WATERMARKED
+                        } else {
+                            inheritedWatermark
+                        }
                     output += MediaCandidate(
                         url = imageUrl,
                         kind = MediaKind.IMAGE,
-                        sourceField = "douyin.images[$index]",
+                        sourceField = sourceField,
                         width = image.optPositiveInt("width"),
                         height = image.optPositiveInt("height"),
-                        watermark = watermarkOf(image) ?: inheritedWatermark,
+                        watermark = watermark,
                         referer = referer,
                         fallbackUrls = imageUrls.drop(1).take(8)
                     )
@@ -551,6 +578,12 @@ object DouyinMediaExtractor {
      * URL markers are useful negative evidence, not proof of a clean image.
      * Never infer "no watermark" from the absence of a marker.
      */
+    private fun imageUrlWatermarkRank(raw: String): Int = when (watermarkOfUrl(raw)) {
+        WatermarkStatus.PLATFORM_MARKED_CLEAR -> 0
+        null, WatermarkStatus.UNKNOWN -> 1
+        WatermarkStatus.PLATFORM_MARKED_WATERMARKED -> 2
+    }
+
     private fun watermarkOfUrl(raw: String): WatermarkStatus? {
         val lower = raw.lowercase(Locale.ROOT)
         return when {

@@ -419,15 +419,87 @@ class DouyinMediaExtractorTest {
 
         assertEquals(2, candidates.size)
         assertTrue(candidates.all { it.kind == MediaKind.IMAGE })
-        assertEquals("https://cdn.example.org/photo-1-download.jpg?token=public", candidates[0].url)
-        assertEquals(
-            listOf("https://cdn.example.org/photo-1.jpg?image=1"),
-            candidates[0].fallbackUrls
-        )
+        assertEquals("https://cdn.example.org/photo-1.jpg?image=1", candidates[0].url)
+        assertTrue(candidates[0].fallbackUrls.isEmpty())
+        assertEquals(WatermarkStatus.UNKNOWN, candidates[0].watermark)
         assertEquals(".jpg", candidates[0].fileExtension)
         assertEquals("https://cdn.example.org/photo-2.webp", candidates[1].url)
         assertEquals("我有一身倔犟的脾气", metadata.getString("title"))
         assertEquals("https://cdn.example.org/photo-1.jpg?image=1", metadata.getString("coverUrl"))
+    }
+
+    @Test
+    fun usesDownloadUrlListOnlyWhenNoPublicImageUrlExistsAndMarksItWatermarked() {
+        val payload = """
+            {
+              "aweme_detail": {
+                "aweme_type": 68,
+                "images": [
+                  {
+                    "download_url_list": ["https://cdn.example.org/download-only.jpg"]
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+
+        val candidate = DouyinMediaExtractor.fromPayload(payload).single()
+
+        assertEquals("https://cdn.example.org/download-only.jpg", candidate.url)
+        assertEquals(
+            WatermarkStatus.PLATFORM_MARKED_WATERMARKED,
+            candidate.watermark
+        )
+        assertEquals("douyin.images[0].download_url_list", candidate.sourceField)
+    }
+
+    @Test
+    fun prefersExplicitlyClearImageMirrorOverWatermarkedPreviewMirror() {
+        val payload = """
+            {
+              "aweme_detail": {
+                "images": [
+                  {
+                    "url_list": [
+                      "https://cdn.example.org/preview.jpg?watermark=1",
+                      "https://cdn.example.org/original.jpg?watermark=0"
+                    ]
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+
+        val candidate = DouyinMediaExtractor.fromPayload(payload).single()
+
+        assertEquals("https://cdn.example.org/original.jpg?watermark=0", candidate.url)
+        assertEquals(
+            WatermarkStatus.PLATFORM_MARKED_CLEAR,
+            candidate.watermark
+        )
+    }
+
+    @Test
+    fun detectsPhotoWorkFromGalleryFieldsEvenWhenNoVideoNodeExists() {
+        val photoPayload = """
+            {
+              "aweme_detail": {
+                "aweme_type": 68,
+                "image_post_info": {"image_list": [{"url_list": ["https://cdn.example.org/a.jpg"]}]}
+              }
+            }
+        """.trimIndent()
+        val videoPayload = """
+            {
+              "aweme_detail": {
+                "aweme_type": 0,
+                "video": {"play_addr": {"url_list": ["https://cdn.example.org/a.mp4"]}}
+              }
+            }
+        """.trimIndent()
+
+        assertTrue(DouyinMediaExtractor.isPhotoWork(photoPayload))
+        assertFalse(DouyinMediaExtractor.isPhotoWork(videoPayload))
     }
 
     @Test

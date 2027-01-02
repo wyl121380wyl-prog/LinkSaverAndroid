@@ -40,7 +40,8 @@ object DouyinNativeParser {
         val coverUrl: String,
         val durationMs: Long,
         val candidates: List<MediaCandidate>,
-        val detailEndpoint: String
+        val detailEndpoint: String,
+        val isPhotoWork: Boolean
     ) {
         val videoCount: Int get() = candidates.count { it.kind == MediaKind.VIDEO }
         val audioCount: Int get() = candidates.count { it.kind == MediaKind.AUDIO }
@@ -157,7 +158,8 @@ object DouyinNativeParser {
             coverUrl = metadata.optString("coverUrl").takeIf { it.startsWith("https://") }.orEmpty(),
             durationMs = if (metadata.isNull("durationMs")) -1L else metadata.optLong("durationMs", -1L),
             candidates = finalCandidates,
-            detailEndpoint = fetched.endpoint
+            detailEndpoint = fetched.endpoint,
+            isPhotoWork = resolved.isPhotoPage || DouyinMediaExtractor.isPhotoWork(fetched.body)
         )
     }
 

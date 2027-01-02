@@ -246,6 +246,8 @@ private fun LinkSaverApp(sharedText: String) {
     var input by rememberSaveable { mutableStateOf(sharedText) }
     var status by rememberSaveable { mutableStateOf("粘贴平台分享链接，或从其他 APP 分享到 LinkSaver。") }
     var candidates by remember { mutableStateOf<List<MediaCandidate>>(emptyList()) }
+    // Native results are retained while the hidden page resolver supplements photo/Live Photo assets.
+    var pendingNativeCandidates by remember { mutableStateOf<List<MediaCandidate>>(emptyList()) }
     var resultTitle by rememberSaveable { mutableStateOf("") }
     var resultAuthor by rememberSaveable { mutableStateOf("") }
     var resultCoverUrl by rememberSaveable { mutableStateOf("") }
@@ -277,15 +279,48 @@ private fun LinkSaverApp(sharedText: String) {
             ?.let { "作品 ID：$it" }
             .orEmpty()
 
-        if (result.resultCode == Activity.RESULT_OK && parsedCandidates.isNotEmpty()) {
-            resultTitle = data?.getStringExtra(PlatformWebResolverActivity.EXTRA_TITLE).orEmpty()
-            resultAuthor = data?.getStringExtra(PlatformWebResolverActivity.EXTRA_AUTHOR).orEmpty()
-            resultCoverUrl = data?.getStringExtra(PlatformWebResolverActivity.EXTRA_COVER_URL).orEmpty()
-            resultDurationMs = data?.getLongExtra(PlatformWebResolverActivity.EXTRA_DURATION_MS, -1L) ?: -1L
-            candidates = parsedCandidates
+        val nativeCandidates = pendingNativeCandidates
+        pendingNativeCandidates = emptyList()
+        val combinedCandidates = nativeCandidates + parsedCandidates
+        // When the same gallery slot is present in both routes, never keep a known
+        // watermarked download_url_list result if a better public image URL exists.
+        val preferredImageSlots = combinedCandidates
+            .filter { it.kind == MediaKind.IMAGE && it.watermark != WatermarkStatus.PLATFORM_MARKED_WATERMARKED }
+            .mapNotNull { Regex("""douyin\.images\[(\d+)]""").find(it.sourceField)?.value }
+            .toSet()
+        val mergedCandidates = combinedCandidates
+            .filterNot { candidate ->
+                candidate.kind == MediaKind.IMAGE &&
+                    candidate.watermark == WatermarkStatus.PLATFORM_MARKED_WATERMARKED &&
+                    Regex("""douyin\.images\[(\d+)]""").find(candidate.sourceField)?.value?.let { it in preferredImageSlots } == true
+            }
+            .distinctBy { it.kind.name + "|" + it.url }
+        if (result.resultCode == Activity.RESULT_OK && mergedCandidates.isNotEmpty()) {
+            data?.getStringExtra(PlatformWebResolverActivity.EXTRA_TITLE)
+                ?.takeIf { it.isNotBlank() }?.let { resultTitle = it }
+            data?.getStringExtra(PlatformWebResolverActivity.EXTRA_AUTHOR)
+                ?.takeIf { it.isNotBlank() }?.let { resultAuthor = it }
+            data?.getStringExtra(PlatformWebResolverActivity.EXTRA_COVER_URL)
+                ?.takeIf { it.startsWith("https://") }?.let { resultCoverUrl = it }
+            data?.getLongExtra(PlatformWebResolverActivity.EXTRA_DURATION_MS, -1L)
+                ?.takeIf { it > 0L }?.let { resultDurationMs = it }
+            candidates = mergedCandidates
             val message = data?.getStringExtra(PlatformWebResolverActivity.EXTRA_MESSAGE).orEmpty()
+            val supplementLine = if (nativeCandidates.isNotEmpty()) {
+                "已合并原生解析与网页公开数据补充结果：原生 ${nativeCandidates.size} 项，网页 ${parsedCandidates.size} 项。"
+            } else ""
             val errors = data?.getStringExtra(PlatformWebResolverActivity.EXTRA_ERRORS).orEmpty()
-            status = listOf(message, workIdLine, errors).filter { it.isNotBlank() }.joinToString("\n")
+            status = listOf(message, supplementLine, workIdLine, errors).filter { it.isNotBlank() }.joinToString("\n")
+        } else if (nativeCandidates.isNotEmpty()) {
+            candidates = nativeCandidates
+            val message = data?.getStringExtra(PlatformWebResolverActivity.EXTRA_MESSAGE)
+                ?: data?.getStringExtra(PlatformWebResolverActivity.EXTRA_ERROR)
+                ?: "网页补充解析没有返回更多资源。"
+            val errors = data?.getStringExtra(PlatformWebResolverActivity.EXTRA_ERRORS).orEmpty()
+            status = listOf(
+                "网页补充解析未成功，已保留原生解析得到的 ${nativeCandidates.size} 项资源。",
+                message, workIdLine, errors
+            ).filter { it.isNotBlank() }.joinToString("\n")
         } else {
             candidates = emptyList()
             resultTitle = ""
@@ -550,21 +585,39 @@ private fun LinkSaverApp(sharedText: String) {
                                     resultCoverUrl = ""
                                     resultDurationMs = -1L
                                     status = "正在通过抖音原生公开详情解析逻辑读取作品…"
+                                    pendingNativeCandidates = emptyList()
                                     scope.launch {
                                         try {
-                                            // Keep the previously working native parser as the primary path.
-                                            // The in-app page capture is only a fallback when public detail
-                                            // endpoints cannot provide a usable result.
+                                            // Ordinary videos stay on the fast native path.
+                                            // Photo notes and Live Photos additionally run the hidden
+                                            // page resolver so missing gallery/live assets can be merged in.
                                             val result = DouyinNativeParser.parse(input)
                                             resultTitle = result.title
                                             resultAuthor = result.author
                                             resultCoverUrl = result.coverUrl
                                             resultDurationMs = result.durationMs
                                             candidates = result.candidates
-                                            status = result.message +
+                                            val nativeSummary = result.message +
                                                 "\n作品 ID：" + result.awemeId +
                                                 "\n详情来源：" + result.detailEndpoint
-                                            isParsing = false
+                                            if (result.isPhotoWork || result.imageCount > 0) {
+                                                pendingNativeCandidates = result.candidates
+                                                status = nativeSummary + "\n正在补充图集原图与动态图片资源…"
+                                                runCatching {
+                                                    platformResolverLauncher.launch(
+                                                        Intent(context, PlatformWebResolverActivity::class.java)
+                                                            .putExtra(PlatformWebResolverActivity.EXTRA_SHARE_TEXT, input)
+                                                    )
+                                                }.onFailure { fallbackError ->
+                                                    pendingNativeCandidates = emptyList()
+                                                    isParsing = false
+                                                    status = nativeSummary + "\n网页补充启动失败，保留原生结果：" +
+                                                        (fallbackError.message ?: "启动失败")
+                                                }
+                                            } else {
+                                                status = nativeSummary
+                                                isParsing = false
+                                            }
                                         } catch (error: Exception) {
                                             candidates = emptyList()
                                             status = "抖音原生解析未成功（${error.message ?: "公开接口未返回可用资源"}），正在切换到页面公开数据捕获…"
